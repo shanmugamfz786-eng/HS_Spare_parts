@@ -18,6 +18,7 @@ import {
   updateAdminProduct,
   publishAdminProduct,
   deleteAdminProduct,
+  deleteAllAdminProducts,
   getAdminProducts,
   getAdminProductById,
   getAdminCategories,
@@ -249,6 +250,29 @@ export async function deleteAdminProductAction(
     return { success: true, data: res };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to delete product.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
+    };
+  }
+}
+
+export async function deleteAllAdminProductsAction(): Promise<AdminActionResult> {
+  try {
+    const res = await deleteAllAdminProducts();
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/brands");
+    revalidatePath("/admin/products");
+    revalidatePath("/products");
+    revalidatePath("/search");
+    revalidatePath("/categories");
+    revalidatePath("/");
+
+    return { success: true, data: res };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to delete all products.";
     return {
       success: false,
       error: message,

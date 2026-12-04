@@ -182,6 +182,8 @@ export interface AdminOrderListItemDTO {
   itemsCount: number;
   createdAt: string;
   isDispatchEligible: boolean;
+  productSource?: "admin" | "vendor" | "mixed";
+  vendorNames?: string[];
 }
 
 export interface AdminOrderDetailDTO {

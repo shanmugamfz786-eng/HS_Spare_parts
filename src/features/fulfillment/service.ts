@@ -2,7 +2,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { orders, shipments, orderStatusHistory, users } from "@/lib/db/schema";
+import { orders, shipments, orderStatusHistory, users, vendorProducts, vendors } from "@/lib/db/schema";
 import {
   ROLES,
   PERMISSIONS,
@@ -1056,12 +1056,58 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
           );
         }
 
+        const allProductIds = Array.from(
+          new Set(
+            filtered
+              .flatMap((r) => r.items?.map((item) => item.productId).filter((pid): pid is string => Boolean(pid)) || [])
+          )
+        );
+        const vendorByProductId = new Map<string, Set<string>>();
+        if (allProductIds.length > 0) {
+          try {
+            const vpRows = await db
+              .select({
+                productId: vendorProducts.productId,
+                vendorName: vendors.businessName,
+              })
+              .from(vendorProducts)
+              .leftJoin(vendors, eq(vendorProducts.vendorId, vendors.id))
+              .where(inArray(vendorProducts.productId, allProductIds));
+
+            for (const vp of vpRows) {
+              const existing = vendorByProductId.get(vp.productId) ?? new Set<string>();
+              existing.add(vp.vendorName || "Vendor");
+              vendorByProductId.set(vp.productId, existing);
+            }
+          } catch {
+            // Non-blocking fallback if vendor lookup fails
+          }
+        }
+
         const result = filtered.map((r) => {
           const snap = (r.shippingAddressSnapshot || {}) as Record<string, unknown>;
           const customerName = String(snap.fullName || r.guestEmail || "Guest Customer");
           const isEligible =
             r.paymentStatus === "succeeded" &&
             !["shipped", "delivered", "cancelled", "returned"].includes(r.fulfillmentStatus);
+
+          const orderItemsList = r.items || [];
+          let hasVendorItem = false;
+          let hasAdminItem = false;
+          const orderVendorNames = new Set<string>();
+
+          for (const item of orderItemsList) {
+            const vNames = item.productId ? vendorByProductId.get(item.productId) : undefined;
+            if (vNames && vNames.size > 0) {
+              hasVendorItem = true;
+              vNames.forEach((vn) => orderVendorNames.add(vn));
+            } else {
+              hasAdminItem = true;
+            }
+          }
+
+          const productSource: "admin" | "vendor" | "mixed" =
+            hasVendorItem && hasAdminItem ? "mixed" : hasVendorItem ? "vendor" : "admin";
 
           return {
             id: r.id,
@@ -1076,6 +1122,8 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
             itemsCount: r.items?.length || 1,
             createdAt: r.placedAt.toISOString(),
             isDispatchEligible: isEligible,
+            productSource,
+            vendorNames: Array.from(orderVendorNames),
           };
         });
 
@@ -1085,6 +1133,9 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
         return result;
       } catch (err: unknown) {
         if (err instanceof FulfillmentError) throw err;
+        if (process.env.NODE_ENV === "development") {
+          return filterDemoOrderList(options?.status);
+        }
         throw new DatabaseQueryError("Failed to query orders from database.");
       }
     }

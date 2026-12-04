@@ -94,7 +94,7 @@ export default async function AdminCustomersPage() {
 
       setAdminCache("admin:customers_list", customerList);
     } catch (err) {
-      console.error("[Admin Customers] Failed to load customers:", err);
+      console.warn("[Admin Customers] Failed to load customers:", err instanceof Error ? err.message : err);
     }
   }
 

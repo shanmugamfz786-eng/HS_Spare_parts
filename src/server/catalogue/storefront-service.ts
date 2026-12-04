@@ -59,7 +59,7 @@ export async function getStorefrontCategories(): Promise<StorefrontCategoryDTO[]
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (!db) {
-      console.error("[StorefrontService] Database configured but client pool unavailable for categories.");
+      console.warn("[StorefrontService] Database configured but client pool unavailable for categories.");
       return [];
     }
 
@@ -85,7 +85,7 @@ export async function getStorefrontCategories(): Promise<StorefrontCategoryDTO[]
       }
       return result;
     } catch (error) {
-      console.error("[StorefrontService] Database query error for categories:", error);
+      console.warn("[StorefrontService] Database query error for categories:", error instanceof Error ? error.message : error);
       // In production, database failures must fail closed; never silently fall back to demo data
       return [];
     }
@@ -120,7 +120,7 @@ export async function getStorefrontBrands(): Promise<StorefrontBrandDTO[]> {
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (!db) {
-      console.error("[StorefrontService] Database configured but client pool unavailable for brands.");
+      console.warn("[StorefrontService] Database configured but client pool unavailable for brands.");
       return [];
     }
 
@@ -188,7 +188,7 @@ export async function getStorefrontBrands(): Promise<StorefrontBrandDTO[]> {
       }
       return result;
     } catch (error) {
-      console.error("[StorefrontService] Database query error for brands:", error);
+      console.warn("[StorefrontService] Database query error for brands:", error instanceof Error ? error.message : error);
       return [];
     }
   }
@@ -221,7 +221,7 @@ export async function getStorefrontBanners(): Promise<StorefrontBannerDTO[]> {
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (!db) {
-      console.error("[StorefrontService] Database configured but client pool unavailable for banners.");
+      console.warn("[StorefrontService] Database configured but client pool unavailable for banners.");
       return [];
     }
 
@@ -263,7 +263,7 @@ export async function getStorefrontBanners(): Promise<StorefrontBannerDTO[]> {
       }
       return result;
     } catch (error) {
-      console.error("[StorefrontService] Database query error for banners:", error);
+      console.warn("[StorefrontService] Database query error for banners:", error instanceof Error ? error.message : error);
       return [];
     }
   }

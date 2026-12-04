@@ -350,7 +350,7 @@ export async function validateSessionToken(rawToken: string): Promise<SafeUser |
 
     return safeUser;
   } catch (err) {
-    console.warn("[Auth] validateSessionToken DB fallback:", err);
+    console.warn("[Auth] validateSessionToken DB fallback:", err instanceof Error ? err.message : String(err));
     return null;
   }
 }

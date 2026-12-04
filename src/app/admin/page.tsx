@@ -186,7 +186,7 @@ export default async function AdminDashboardPage() {
         lowStockProducts,
       });
     } catch (err) {
-      console.warn("[Admin Dashboard] Query fallback:", err);
+      console.warn("[Admin Dashboard] Query fallback:", err instanceof Error ? err.message : String(err));
     }
   }
 

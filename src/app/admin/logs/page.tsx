@@ -81,7 +81,7 @@ export default async function AdminLogsPage() {
         createdAt: r.createdAt,
       }));
     } catch (err) {
-      console.error("[Admin Logs] Query error:", err);
+      console.warn("[Admin Logs] Query error:", err instanceof Error ? err.message : err);
     }
   }
 

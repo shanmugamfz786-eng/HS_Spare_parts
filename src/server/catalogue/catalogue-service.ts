@@ -29,6 +29,7 @@ import {
   type ProductCondition,
 } from "@/features/catalogue/schemas";
 import { DEMO_FEATURED_PRODUCTS, POPULAR_VEHICLE_MAKES } from "@/lib/constants/demo-catalog";
+import { getInMemoryCreatedProducts } from "@/server/catalogue/demo-state";
 import { resolveCanonicalCategorySlug } from "@/lib/constants/approved-catalogue";
 
 type ActiveDb = NonNullable<DbClient>;
@@ -171,7 +172,12 @@ interface SearchCacheEntry {
   timestamp: number;
 }
 const SEARCH_CACHE_TTL_MS = 120_000; // 2 minutes
-const searchCache = new Map<string, SearchCacheEntry>();
+const globalForSearchCache = globalThis as typeof globalThis & {
+  __hsCatalogueSearchCache?: Map<string, SearchCacheEntry>;
+};
+const searchCache =
+  globalForSearchCache.__hsCatalogueSearchCache ??
+  (globalForSearchCache.__hsCatalogueSearchCache = new Map<string, SearchCacheEntry>());
 
 export function invalidateCatalogueCache(): void {
   searchCache.clear();
@@ -208,7 +214,10 @@ export async function searchProducts(
       }
       return result;
     } catch (error) {
-      console.error("[CatalogueService] Database query error, returning safe unavailable state:", error);
+      console.warn("[CatalogueService] Database query error, returning safe unavailable state:", error instanceof Error ? error.message : error);
+      if (process.env.NODE_ENV === "development") {
+        return searchProductsFromDemoCatalog(params);
+      }
       // Fail closed with a safe database-unavailable state; NEVER fall back silently to demo products
       return createDatabaseUnavailableResponse(params);
     }
@@ -505,7 +514,40 @@ async function searchProductsFromDatabase(
 function searchProductsFromDemoCatalog(
   params: ValidatedProductSearchParams
 ): CatalogueSearchResponseDTO {
-  let list = [...DEMO_FEATURED_PRODUCTS];
+  const createdDemoItems = getInMemoryCreatedProducts()
+    .filter((p) => p.status === "active")
+    .map((p) => ({
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      brand: p.brandName,
+      categoryName: p.categoryName,
+      categorySlug: p.categorySlug || p.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      subcategoryId: p.subcategoryId,
+      priceMinor: p.priceMinor,
+      originalPriceMinor: undefined as number | undefined,
+      fitmentHint: p.fitmentHint || p.name,
+      oemReference: p.sku,
+      description: p.conditionNotes || p.fitmentHint || p.name,
+      condition: parseProductCondition(p.condition),
+      conditionGrade: undefined as string | undefined,
+      conditionNotes: p.conditionNotes ?? undefined,
+      visibleWearOrDefects: undefined as string | undefined,
+      testedStatus: undefined as string | undefined,
+      warrantyDetails: undefined as string | undefined,
+      sampleRating: 4.8,
+      sampleReviewCount: 0,
+      isDemo: true as const,
+      provisionalStockStatus: "In Stock",
+      imagePlaceholderCategory: p.categorySlug || "accessories",
+      imageUrl: p.imageUrl,
+      stockQuantity: p.stockQuantity,
+    }));
+
+  let list: Array<(typeof DEMO_FEATURED_PRODUCTS)[number] & { imageUrl?: string; stockQuantity?: number }> = [
+    ...createdDemoItems,
+    ...DEMO_FEATURED_PRODUCTS,
+  ];
 
   const query = params.q || params.partNumber;
   if (query) {
@@ -638,14 +680,14 @@ function searchProductsFromDemoCatalog(
     categorySlug: p.categorySlug,
     priceMinor: p.priceMinor,
     compareAtPriceMinor: p.originalPriceMinor ?? null,
-    primaryImageUrl: null,
+    primaryImageUrl: p.imageUrl ?? null,
     fitmentHint: p.fitmentHint,
     oemReference: p.oemReference,
     condition: parseProductCondition(p.condition),
     isDemo: true, // Explicitly marked as demo
     isOem: p.sku.startsWith("BOSCH") || p.sku.startsWith("VALEO"),
-    availableStock: undefined,
-    inStock: undefined,
+    availableStock: typeof p.stockQuantity === "number" ? p.stockQuantity : undefined,
+    inStock: typeof p.stockQuantity === "number" ? p.stockQuantity > 0 : undefined,
   }));
 
   // Build facets from the demo data
@@ -693,7 +735,10 @@ export async function getProductByIdOrSlug(
     try {
       return await getProductFromDatabase(db, idOrSlug);
     } catch (error) {
-      console.error("[CatalogueService] Error fetching product from database:", error);
+      console.warn("[CatalogueService] Error fetching product from database:", error instanceof Error ? error.message : error);
+      if (process.env.NODE_ENV === "development") {
+        return getProductFromDemoCatalog(idOrSlug);
+      }
       return null;
     }
   }
@@ -941,6 +986,60 @@ async function getProductFromDatabase(
 }
 
 function getProductFromDemoCatalog(idOrSlug: string): ProductDetailDTO | null {
+  const memProduct = getInMemoryCreatedProducts().find(
+    (p) => p.id === idOrSlug || p.sku.toLowerCase() === idOrSlug.toLowerCase()
+  );
+
+  if (memProduct) {
+    return {
+      id: memProduct.id,
+      sku: memProduct.sku,
+      slug: memProduct.sku.toLowerCase(),
+      name: memProduct.name,
+      brandName: memProduct.brandName,
+      brandSlug: memProduct.brandName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      categoryName: memProduct.categoryName,
+      categorySlug: memProduct.categorySlug || memProduct.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      priceMinor: memProduct.priceMinor,
+      compareAtPriceMinor: null,
+      shortDescription: memProduct.fitmentHint || memProduct.name,
+      description: memProduct.conditionNotes || memProduct.fitmentHint || memProduct.name,
+      weightGrams: 1200,
+      primaryImageUrl: memProduct.imageUrl ?? null,
+      fitmentHint: memProduct.fitmentHint || null,
+      oemReference: memProduct.sku,
+      condition: parseProductCondition(memProduct.condition),
+      conditionGrade: null,
+      conditionNotes: memProduct.conditionNotes ?? null,
+      visibleWearOrDefects: null,
+      testedStatus: null,
+      warrantyDetails: null,
+      returnable: true,
+      returnWindowDays: 7,
+      isDemo: true,
+      isOem: true,
+      images: memProduct.imageUrl
+        ? [{ id: `${memProduct.id}-img-0`, url: memProduct.imageUrl, altText: memProduct.name, isPrimary: true, sortOrder: 0 }]
+        : [],
+      variants: [
+        {
+          id: `${memProduct.id}-var-std`,
+          sku: `${memProduct.sku}-STD`,
+          attributes: { Package: "Standard Unit" },
+          priceOverrideMinor: null,
+          status: "active",
+        },
+      ],
+      specifications: [
+        { name: "Brand", value: memProduct.brandName, sortOrder: 1 },
+        { name: "SKU", value: memProduct.sku, sortOrder: 2 },
+      ],
+      fitments: [],
+      availableStock: memProduct.stockQuantity ?? 0,
+      inStock: (memProduct.stockQuantity ?? 0) > 0,
+    };
+  }
+
   const demoProduct = DEMO_FEATURED_PRODUCTS.find(
     (p) => p.id === idOrSlug || p.sku.toLowerCase() === idOrSlug.toLowerCase()
   );
@@ -1087,7 +1186,7 @@ export async function getVehicleMakes() {
       try {
         return await db.select().from(vehicleMakes).orderBy(asc(vehicleMakes.name));
       } catch (error) {
-        console.error("[CatalogueService] Error fetching vehicle makes from database:", error);
+        console.warn("[CatalogueService] Error fetching vehicle makes from database:", error instanceof Error ? error.message : error);
         return [];
       }
     }

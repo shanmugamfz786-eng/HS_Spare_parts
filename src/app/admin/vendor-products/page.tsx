@@ -43,7 +43,7 @@ export default async function AdminVendorProductsPage() {
         : Promise.resolve([]),
     ]);
   } catch (err) {
-    console.warn("[AdminVendorProducts] DB read fallback:", err);
+    console.warn("[AdminVendorProducts] DB read fallback:", err instanceof Error ? err.message : String(err));
   }
 
   return (

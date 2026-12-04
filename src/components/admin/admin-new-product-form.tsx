@@ -368,9 +368,8 @@ export function AdminNewProductForm({
           type: "success",
           message: `Product "${name}" successfully added to catalogue!`,
         });
-        setTimeout(() => {
-          router.push(returnTo);
-        }, 1200);
+        router.push(mode === "vendor" ? "/vendor/products" : "/admin/products");
+        router.refresh();
       } else {
         setFeedback({
           type: "error",

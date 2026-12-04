@@ -7,16 +7,12 @@ import {
   LayoutDashboard,
   Package,
   PlusCircle,
-  Boxes,
   FolderTree,
   Tag,
   ShoppingBag,
   Store,
   Link2,
   FileSpreadsheet,
-  Tags,
-  Landmark,
-  BarChart3,
   Users,
   Settings,
   ShieldCheck,
@@ -43,11 +39,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Orders", href: "/admin/orders", icon: ShoppingBag },
   { label: "Vendors", href: "/admin/vendors", icon: Store },
   { label: "Vendor Products", href: "/admin/vendor-products", icon: Link2 },
-  { label: "Inventory Ledger", href: "/admin/inventory-ledger", icon: Boxes },
-  { label: "Seller Listings", href: "/admin/seller-listings", icon: Tags },
-  { label: "Marketplace Orders", href: "/admin/marketplace-orders", icon: ShoppingBag },
-  { label: "Vendor Finance", href: "/admin/vendor-finance", icon: Landmark },
-  { label: "Vendor Reports", href: "/admin/vendor-reports", icon: BarChart3 },
   { label: "Customers", href: "/admin/customers", icon: Users },
   { label: "Store Settings", href: "/admin/settings", icon: Settings },
   { label: "Profile & Security", href: "/admin/profile", icon: ShieldCheck },
@@ -80,7 +71,8 @@ export function AdminSidebar({
   }, [pathname]);
 
   useEffect(() => {
-    // Proactively prefetch all admin routes into the Next.js client router cache
+    if (process.env.NODE_ENV !== "production") return;
+    // Proactively prefetch all admin routes into the Next.js client router cache in production
     const timer = setTimeout(() => {
       NAV_ITEMS.forEach((item) => {
         router.prefetch(item.href);

@@ -60,7 +60,7 @@ export default async function AdminVendorsPage({ searchParams }: AdminVendorsPag
       currentUser
     );
   } catch (err) {
-    console.warn("[AdminVendors] DB read fallback:", err);
+    console.warn("[AdminVendors] DB read fallback:", err instanceof Error ? err.message : String(err));
   }
 
   return (

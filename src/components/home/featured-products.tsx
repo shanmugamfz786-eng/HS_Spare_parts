@@ -10,6 +10,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { DEMO_FEATURED_PRODUCTS, DemoProduct } from "@/lib/constants/demo-catalog";
+import type { ProductCardDTO } from "@/features/catalogue/schemas";
 import { formatMoney } from "@/lib/money";
 import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary-shared";
 
@@ -24,11 +25,16 @@ const PRODUCT_IMAGE_MAP: Record<string, string> = {
   "demo-bosch-wipers": "/images/accessories.jpg",
 };
 
-export function FeaturedProducts() {
+type FeaturedDisplayProduct = Omit<DemoProduct, "isDemo"> & {
+  isDemo: boolean;
+  primaryImageUrl?: string | null;
+};
+
+export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: ProductCardDTO[] }) {
   const [previewWishlist, setPreviewWishlist] = useState<Set<string>>(new Set());
   const [interactiveToast, setInteractiveToast] = useState<string | null>(null);
 
-  const handlePreviewAddToCart = (product: DemoProduct) => {
+  const handlePreviewAddToCart = (product: FeaturedDisplayProduct) => {
     setInteractiveToast(product.name);
     setTimeout(() => {
       setInteractiveToast(null);
@@ -47,8 +53,37 @@ export function FeaturedProducts() {
     });
   };
 
-  const newProducts = DEMO_FEATURED_PRODUCTS.filter((p) => p.condition === "new");
-  const usedProducts = DEMO_FEATURED_PRODUCTS.filter((p) => p.condition === "used");
+  const mergedProducts = React.useMemo<FeaturedDisplayProduct[]>(() => {
+    const mappedInitial: FeaturedDisplayProduct[] = initialProducts.map((p) => ({
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      brand: p.brandName,
+      categoryName: p.categoryName,
+      categorySlug: p.categorySlug,
+      priceMinor: p.priceMinor,
+      originalPriceMinor: p.compareAtPriceMinor ?? undefined,
+      fitmentHint: p.fitmentHint || p.name,
+      oemReference: p.oemReference || p.sku,
+      description: p.fitmentHint || p.name,
+      condition: p.condition === "used" ? "used" : "new",
+      sampleRating: 4.8,
+      sampleReviewCount: 0,
+      isDemo: Boolean(p.isDemo),
+      provisionalStockStatus: "In Stock",
+      imagePlaceholderCategory: p.categorySlug || "accessories",
+      primaryImageUrl: p.primaryImageUrl,
+    }));
+
+    const seenKeys = new Set(mappedInitial.map((p) => p.sku.toLowerCase()));
+    const fallbackDemo = DEMO_FEATURED_PRODUCTS.filter(
+      (p) => !seenKeys.has(p.sku.toLowerCase())
+    );
+    return [...mappedInitial, ...fallbackDemo];
+  }, [initialProducts]);
+
+  const newProducts = mergedProducts.filter((p) => p.condition === "new");
+  const usedProducts = mergedProducts.filter((p) => p.condition === "used");
 
   return (
     <section id="catalogue-sections" className="py-14 sm:py-20 bg-[#090D18] text-white border-t border-b border-gray-800 space-y-16">
@@ -108,7 +143,8 @@ export function FeaturedProducts() {
                     )
                   : 0;
 
-              const productImage = PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
+              const productImage =
+                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
               const optimizedImage =
                 getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage;
 
@@ -254,7 +290,8 @@ export function FeaturedProducts() {
                     )
                   : 0;
 
-              const productImage = PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
+              const productImage =
+                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
               const optimizedImage =
                 getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage;
 

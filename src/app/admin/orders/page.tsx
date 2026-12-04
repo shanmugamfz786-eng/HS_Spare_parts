@@ -28,6 +28,7 @@ export const metadata = {
 interface AdminOrdersPageProps {
   searchParams: Promise<{
     status?: "all" | "awaiting_dispatch" | "unpaid" | "shipped";
+    source?: "all" | "admin" | "vendor";
     q?: string;
   }>;
 }
@@ -35,6 +36,7 @@ interface AdminOrdersPageProps {
 export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageProps) {
   const params = await searchParams;
   const currentTab = params.status || "all";
+  const currentSource = params.source || "all";
   const currentUser = await getCurrentAdminUser();
 
   const isAuthorized =
@@ -92,6 +94,24 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
     );
   }
 
+  // Filter by source (Admin vs Vendor)
+  const adminOrdersCount = allOrders.filter(
+    (o) => !o.productSource || o.productSource === "admin" || o.productSource === "mixed"
+  ).length;
+  const vendorOrdersCount = allOrders.filter(
+    (o) => o.productSource === "vendor" || o.productSource === "mixed"
+  ).length;
+
+  if (currentSource === "admin") {
+    displayedOrders = displayedOrders.filter(
+      (o) => !o.productSource || o.productSource === "admin" || o.productSource === "mixed"
+    );
+  } else if (currentSource === "vendor") {
+    displayedOrders = displayedOrders.filter(
+      (o) => o.productSource === "vendor" || o.productSource === "mixed"
+    );
+  }
+
   // Filter by search query if present
   if (params.q && params.q.trim()) {
     const query = params.q.trim().toLowerCase();
@@ -102,6 +122,18 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
         (o.customerEmail && o.customerEmail.toLowerCase().includes(query))
     );
   }
+
+  const buildOrderUrl = (opts: { status?: string; source?: string; q?: string }) => {
+    const sp = new URLSearchParams();
+    const st = opts.status ?? currentTab;
+    const src = opts.source ?? currentSource;
+    const qVal = opts.q !== undefined ? opts.q : params.q;
+    if (st && st !== "all") sp.set("status", st);
+    if (src && src !== "all") sp.set("source", src);
+    if (qVal && qVal.trim()) sp.set("q", qVal.trim());
+    const qs = sp.toString();
+    return qs ? `/admin/orders?${qs}` : "/admin/orders";
+  };
 
   return (
     <div className="space-y-6">
@@ -220,70 +252,110 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
 
         {/* Tab Filters and Search */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 md:pb-0">
-              <Link
-                href="/admin/orders"
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                  currentTab === "all"
-                    ? "bg-gray-900 text-white"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                }`}
-              >
-                All Orders ({totalCount})
-              </Link>
-              <Link
-                href="/admin/orders?status=awaiting_dispatch"
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                  currentTab === "awaiting_dispatch"
-                    ? "bg-ember text-white"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                }`}
-              >
-                Awaiting Dispatch ({awaitingDispatchCount})
-              </Link>
-              <Link
-                href="/admin/orders?status=unpaid"
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                  currentTab === "unpaid"
-                    ? "bg-amber-600 text-white"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                }`}
-              >
-                Unpaid / Blocked ({unpaidCount})
-              </Link>
-              <Link
-                href="/admin/orders?status=shipped"
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                  currentTab === "shipped"
-                    ? "bg-emerald-600 text-white"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                }`}
-              >
-                Dispatched ({shippedCount})
-              </Link>
+          <div className="p-4 border-b border-gray-100 flex flex-col gap-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 md:pb-0">
+                <Link
+                  href={buildOrderUrl({ status: "all" })}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                    currentTab === "all"
+                      ? "bg-gray-900 text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+                  }`}
+                >
+                  All Orders ({totalCount})
+                </Link>
+                <Link
+                  href={buildOrderUrl({ status: "awaiting_dispatch" })}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                    currentTab === "awaiting_dispatch"
+                      ? "bg-ember text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+                  }`}
+                >
+                  Awaiting Dispatch ({awaitingDispatchCount})
+                </Link>
+                <Link
+                  href={buildOrderUrl({ status: "unpaid" })}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                    currentTab === "unpaid"
+                      ? "bg-amber-600 text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+                  }`}
+                >
+                  Unpaid / Blocked ({unpaidCount})
+                </Link>
+                <Link
+                  href={buildOrderUrl({ status: "shipped" })}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                    currentTab === "shipped"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+                  }`}
+                >
+                  Dispatched ({shippedCount})
+                </Link>
+              </div>
+
+              {/* Quick search input */}
+              <form method="GET" action="/admin/orders" className="relative w-full md:w-72">
+                {currentTab !== "all" && <input type="hidden" name="status" value={currentTab} />}
+                {currentSource !== "all" && <input type="hidden" name="source" value={currentSource} />}
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  name="q"
+                  defaultValue={params.q || ""}
+                  placeholder="Search order # or customer..."
+                  className="w-full pl-9 pr-8 py-1.5 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember bg-[#F8F9FA]"
+                />
+                {params.q && (
+                  <Link
+                    href={buildOrderUrl({ q: "" })}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+              </form>
             </div>
 
-            {/* Quick search input */}
-            <form method="GET" action="/admin/orders" className="relative w-full md:w-72">
-              {currentTab !== "all" && <input type="hidden" name="status" value={currentTab} />}
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                name="q"
-                defaultValue={params.q || ""}
-                placeholder="Search order # or customer..."
-                className="w-full pl-9 pr-8 py-1.5 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember bg-[#F8F9FA]"
-              />
-              {params.q && (
-                <Link
-                  href={currentTab === "all" ? "/admin/orders" : `/admin/orders?status=${currentTab}`}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </Link>
-              )}
-            </form>
+            {/* Product Source Filter (All vs Admin vs Vendor) */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mr-1">
+                Product Source:
+              </span>
+              <Link
+                href={buildOrderUrl({ source: "all" })}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                  currentSource === "all"
+                    ? "bg-ember text-white"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                }`}
+              >
+                All ({totalCount})
+              </Link>
+              <Link
+                href={buildOrderUrl({ source: "admin" })}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                  currentSource === "admin"
+                    ? "bg-blue-600 text-white"
+                    : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                }`}
+              >
+                Admin Products ({adminOrdersCount})
+              </Link>
+              <Link
+                href={buildOrderUrl({ source: "vendor" })}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                  currentSource === "vendor"
+                    ? "bg-purple-600 text-white"
+                    : "bg-purple-50 text-purple-700 hover:bg-purple-100"
+                }`}
+              >
+                Vendor Products ({vendorOrdersCount})
+              </Link>
+            </div>
           </div>
 
           {/* Orders Table */}
@@ -309,6 +381,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                     <th className="py-3.5 px-4 sm:px-6">Order Reference</th>
                     <th className="py-3.5 px-4">Date Placed</th>
                     <th className="py-3.5 px-4">Customer</th>
+                    <th className="py-3.5 px-4 text-center">Source</th>
                     <th className="py-3.5 px-4 text-center">Items</th>
                     <th className="py-3.5 px-4 text-right">Total Amount</th>
                     <th className="py-3.5 px-4 text-center">Payment Status</th>
@@ -343,6 +416,21 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                             <div className="text-[11px] text-gray-400 font-mono truncate max-w-[170px]">
                               {ord.customerEmail}
                             </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 text-center whitespace-nowrap">
+                          {ord.productSource === "vendor" ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                              {ord.vendorNames?.[0] ? `Vendor: ${ord.vendorNames[0]}` : "Vendor"}
+                            </span>
+                          ) : ord.productSource === "mixed" ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              Admin + Vendor
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              Admin
+                            </span>
                           )}
                         </td>
                         <td className="py-4 px-4 text-center text-gray-600 font-medium">

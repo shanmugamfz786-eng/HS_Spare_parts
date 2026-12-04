@@ -334,26 +334,93 @@ export interface DemoProductState {
   fitmentHint?: string;
   imageUrl?: string;
   priceMinor: number;
+  compareAtPriceMinor?: number | null;
+  description?: string | null;
+  stockQuantity?: number;
+  lowStockThreshold?: number;
   condition: string;
+  conditionGrade?: string | null;
   conditionNotes?: string | null;
+  visibleWearOrDefects?: string | null;
+  testedStatus?: string | null;
+  warrantyDetails?: string | null;
+  inspectionStatus?: string | null;
+  returnable?: boolean;
+  returnWindowDays?: number | null;
+  partNumber?: string | null;
+  oemNumber?: string | null;
+  oemReference?: string | null;
+  origin?: string;
+  isOem?: boolean;
+  fitments?: Array<{
+    make: string;
+    model: string;
+    variant?: string | null;
+    yearStart: number;
+    yearEnd?: number | null;
+    fuelType?: string | null;
+    transmission?: string | null;
+    engine?: string | null;
+    notes?: string | null;
+    verifiedStatus?: string;
+  }>;
+  images?: Array<{
+    url: string;
+    storageKey?: string | null;
+    altText?: string | null;
+    isPrimary?: boolean;
+    sortOrder?: number;
+  }>;
   status: string;
   isDemo: boolean;
 }
 
-let inMemoryCreatedProducts: DemoProductState[] = [];
+const globalForDemo = globalThis as typeof globalThis & {
+  __hsInMemoryCreatedProducts?: DemoProductState[];
+};
+
+function getCreatedProductsStore(): DemoProductState[] {
+  if (!globalForDemo.__hsInMemoryCreatedProducts) {
+    globalForDemo.__hsInMemoryCreatedProducts = [];
+  }
+  return globalForDemo.__hsInMemoryCreatedProducts;
+}
 
 export function getInMemoryCreatedProducts(): DemoProductState[] {
-  return [...inMemoryCreatedProducts];
+  return [...getCreatedProductsStore()];
 }
 
 export function addInMemoryCreatedProduct(product: DemoProductState): void {
-  inMemoryCreatedProducts.unshift(product);
+  getCreatedProductsStore().unshift(product);
 }
 
 export function updateInMemoryProduct(id: string, updates: Partial<DemoProductState>): void {
-  inMemoryCreatedProducts = inMemoryCreatedProducts.map((p) =>
+  const store = getCreatedProductsStore();
+  globalForDemo.__hsInMemoryCreatedProducts = store.map((p) =>
     p.id === id ? { ...p, ...updates } : p
   );
+}
+
+export function deleteInMemoryProduct(id: string): boolean {
+  const store = getCreatedProductsStore();
+  const next = store.filter((p) => p.id !== id);
+  globalForDemo.__hsInMemoryCreatedProducts = next;
+  return next.length < store.length;
+}
+
+export function clearInMemoryProducts(): void {
+  globalForDemo.__hsInMemoryCreatedProducts = [];
+}
+
+export function decrementInMemoryProductStock(id: string, quantity: number): void {
+  const qty = Math.max(0, Math.floor(quantity));
+  if (qty <= 0) return;
+  const store = getCreatedProductsStore();
+  globalForDemo.__hsInMemoryCreatedProducts = store.map((p) => {
+    if (p.id !== id) return p;
+    const current = p.stockQuantity ?? 0;
+    return { ...p, stockQuantity: Math.max(0, current - qty) };
+  });
 }
 
 export function resetInMemoryDemoState(): void {
@@ -366,5 +433,5 @@ export function resetInMemoryDemoState(): void {
   inMemoryBanners = [...INITIAL_DEMO_BANNERS];
   inMemorySessions = new Map<string, DemoUploadSessionState>();
   inMemoryQueue = new Map<string, DemoCleanupQueueItemState>();
-  inMemoryCreatedProducts = [];
+  globalForDemo.__hsInMemoryCreatedProducts = [];
 }

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/features/auth/service";
 import { hashToken } from "@/lib/security";
+import { decrementInMemoryProductStock } from "@/server/catalogue/demo-state";
+import { invalidateAdminCache } from "@/features/admin/service";
 import {
   defaultDrizzlePaymentStore,
   initiateOrderPayment,
@@ -142,6 +144,16 @@ export async function completeDemoPaymentAction(input: {
         },
         note: `Demo Payment Gateway (${input.methodLabel || "UPI / Card"}) simulated success.`,
       });
+
+      for (const item of items) {
+        if (item.productId) {
+          decrementInMemoryProductStock(item.productId, item.quantity);
+        }
+      }
+      invalidateAdminCache("products");
+      revalidatePath("/admin/products");
+      revalidatePath("/products");
+      revalidatePath("/");
     } else {
       await defaultDrizzlePaymentStore.recordPaymentFailure({
         orderId: order.id,

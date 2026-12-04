@@ -13,12 +13,16 @@ import {
   getStorefrontBrands,
   getStorefrontBanners,
 } from "@/server/catalogue/storefront-service";
+import { searchProducts } from "@/server/catalogue/catalogue-service";
+
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [categories, brands, banners] = await Promise.all([
+  const [categories, brands, banners, latestSearch] = await Promise.all([
     getStorefrontCategories(),
     getStorefrontBrands(),
     getStorefrontBanners(),
+    searchProducts({ page: 1, pageSize: 12, sort: "newest" }),
   ]);
 
   return (
@@ -41,7 +45,7 @@ export default async function HomePage() {
       <FeaturedCategories categories={categories} />
 
       {/* 6. Latest Products (Dark Navy Contrast Section) */}
-      <FeaturedProducts />
+      <FeaturedProducts initialProducts={latestSearch.products} />
 
       {/* 7. Promotional Panels & Fitment Assistance */}
       <PromotionalBanner banners={banners} />

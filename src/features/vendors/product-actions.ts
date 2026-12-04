@@ -128,8 +128,11 @@ export async function vendorCreateProductAction(
   try {
     const res = await createVendorCatalogueProduct(rawInput, actionType);
     revalidatePath("/vendor/products");
+    revalidatePath("/admin/products");
     revalidatePath("/products");
+    revalidatePath("/search");
     revalidatePath("/categories");
+    revalidatePath("/");
     return { success: true, productId: res.productId };
   } catch (err: unknown) {
     return {
@@ -146,9 +149,12 @@ export async function vendorUpdateProductAction(
     await updateVendorCatalogueProduct(rawInput);
     revalidatePath("/vendor/products");
     revalidatePath(`/vendor/products/${rawInput.id}/edit`);
+    revalidatePath("/admin/products");
     revalidatePath("/products");
     revalidatePath(`/products/${rawInput.id}`);
+    revalidatePath("/search");
     revalidatePath("/categories");
+    revalidatePath("/");
     return { success: true };
   } catch (err: unknown) {
     return {

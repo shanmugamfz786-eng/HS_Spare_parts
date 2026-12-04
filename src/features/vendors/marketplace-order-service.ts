@@ -1,8 +1,9 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { orders, orderItems } from "@/lib/db/schema/orders";
 import { vendors } from "@/lib/db/schema/vendors";
+import { vendorProducts } from "@/lib/db/schema/vendor-products";
 import {
   sellerOrders,
   orderItemAllocations,
@@ -462,4 +463,259 @@ export async function getCustomerOrderConsolidatedFulfillment(
     .from(sellerOrders)
     .innerJoin(vendors, eq(sellerOrders.vendorId, vendors.id))
     .where(eq(sellerOrders.orderId, orderId));
+}
+
+export interface VendorCustomerOrderItemDTO {
+  id: string;
+  productId: string | null;
+  productName: string;
+  sku: string;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+}
+
+export interface VendorCustomerOrderListItemDTO {
+  orderId: string;
+  orderNumber: string;
+  sellerOrderId: string | null;
+  sellerOrderNumber: string | null;
+  customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  shippingCity: string | null;
+  shippingState: string | null;
+  shippingPincode: string | null;
+  paymentStatus: string;
+  fulfillmentStatus: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  subtotalMinor: number;
+  currency: string;
+  itemsCount: number;
+  items: VendorCustomerOrderItemDTO[];
+  placedAt: string;
+}
+
+export interface VendorCustomerOrderDetailDTO extends VendorCustomerOrderListItemDTO {
+  shippingAddress: {
+    fullName: string;
+    phone: string | null;
+    line1: string;
+    line2: string | null;
+    city: string;
+    state: string;
+    pincode: string;
+    country: string;
+  };
+}
+
+export async function listVendorCustomerOrders(
+  vendorId: string,
+  userId?: string | null
+): Promise<VendorCustomerOrderListItemDTO[]> {
+  await assertVendorAccess({
+    vendorId,
+    userId,
+    requiredPermission: VENDOR_PERMISSIONS.ORDERS_READ,
+  });
+
+  const db = getDb();
+  if (!db) return [];
+
+  try {
+    const vpRows = await db
+      .select({ productId: vendorProducts.productId })
+      .from(vendorProducts)
+      .where(eq(vendorProducts.vendorId, vendorId));
+
+    const vendorProductIds = Array.from(new Set(vpRows.map((v) => v.productId)));
+    if (vendorProductIds.length === 0) {
+      return [];
+    }
+
+    const matchedItems = await db
+      .select({
+        itemId: orderItems.id,
+        orderId: orderItems.orderId,
+        productId: orderItems.productId,
+        productName: orderItems.productNameSnapshot,
+        sku: orderItems.skuSnapshot,
+        quantity: orderItems.quantity,
+        unitPriceMinor: orderItems.unitPriceMinor,
+        lineTotalMinor: orderItems.lineTotalMinor,
+        orderNumber: orders.orderNumber,
+        guestEmail: orders.guestEmail,
+        guestPhone: orders.guestPhone,
+        paymentStatus: orders.paymentStatus,
+        fulfillmentStatus: orders.fulfillmentStatus,
+        currency: orders.currency,
+        shippingAddressSnapshot: orders.shippingAddressSnapshot,
+        placedAt: orders.placedAt,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(inArray(orderItems.productId, vendorProductIds))
+      .orderBy(desc(orders.placedAt));
+
+    if (matchedItems.length === 0) {
+      return [];
+    }
+
+    const orderIds = Array.from(new Set(matchedItems.map((m) => m.orderId)));
+    const sellerOrderRows = await db
+      .select({
+        id: sellerOrders.id,
+        orderId: sellerOrders.orderId,
+        sellerOrderNumber: sellerOrders.sellerOrderNumber,
+        fulfillmentStatus: sellerOrders.fulfillmentStatus,
+        carrier: sellerOrders.carrier,
+        trackingNumber: sellerOrders.trackingNumber,
+      })
+      .from(sellerOrders)
+      .where(and(eq(sellerOrders.vendorId, vendorId), inArray(sellerOrders.orderId, orderIds)));
+
+    const sellerOrderByOrderId = new Map(sellerOrderRows.map((s) => [s.orderId, s]));
+    const grouped = new Map<string, VendorCustomerOrderListItemDTO>();
+
+    for (const row of matchedItems) {
+      let existing = grouped.get(row.orderId);
+      if (!existing) {
+        const snap = (row.shippingAddressSnapshot || {}) as Record<string, unknown>;
+        const so = sellerOrderByOrderId.get(row.orderId);
+        existing = {
+          orderId: row.orderId,
+          orderNumber: row.orderNumber,
+          sellerOrderId: so?.id ?? null,
+          sellerOrderNumber: so?.sellerOrderNumber ?? null,
+          customerName: String(snap.fullName || row.guestEmail || "Customer"),
+          customerEmail: row.guestEmail ?? null,
+          customerPhone: (snap.phone ? String(snap.phone) : null) || row.guestPhone || null,
+          shippingCity: snap.city ? String(snap.city) : null,
+          shippingState: snap.state ? String(snap.state) : null,
+          shippingPincode: snap.pincode ? String(snap.pincode) : null,
+          paymentStatus: row.paymentStatus,
+          fulfillmentStatus: so?.fulfillmentStatus ?? row.fulfillmentStatus,
+          carrier: so?.carrier ?? null,
+          trackingNumber: so?.trackingNumber ?? null,
+          subtotalMinor: 0,
+          currency: row.currency,
+          itemsCount: 0,
+          items: [],
+          placedAt: row.placedAt.toISOString(),
+        };
+        grouped.set(row.orderId, existing);
+      }
+
+      existing.items.push({
+        id: row.itemId,
+        productId: row.productId,
+        productName: row.productName,
+        sku: row.sku,
+        quantity: row.quantity,
+        unitPriceMinor: row.unitPriceMinor,
+        lineTotalMinor: row.lineTotalMinor,
+      });
+      existing.subtotalMinor += row.lineTotalMinor;
+      existing.itemsCount += 1;
+    }
+
+    return Array.from(grouped.values());
+  } catch (err) {
+    console.warn("[VendorOrders] DB read fallback:", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+export async function getVendorCustomerOrderDetail(
+  vendorId: string,
+  orderId: string,
+  userId?: string | null
+): Promise<VendorCustomerOrderDetailDTO | null> {
+  await assertVendorAccess({
+    vendorId,
+    userId,
+    requiredPermission: VENDOR_PERMISSIONS.ORDERS_READ,
+  });
+
+  const db = getDb();
+  if (!db) return null;
+
+  try {
+    const vpRows = await db
+      .select({ productId: vendorProducts.productId })
+      .from(vendorProducts)
+      .where(eq(vendorProducts.vendorId, vendorId));
+
+    const vendorProductIds = new Set(vpRows.map((v) => v.productId));
+    if (vendorProductIds.size === 0) return null;
+
+    const [ord] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .limit(1);
+
+    if (!ord) return null;
+
+    const allItems = await db
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, ord.id));
+
+    const vendorItems = allItems.filter((i) => i.productId && vendorProductIds.has(i.productId));
+    if (vendorItems.length === 0) return null;
+
+    const [so] = await db
+      .select()
+      .from(sellerOrders)
+      .where(and(eq(sellerOrders.vendorId, vendorId), eq(sellerOrders.orderId, ord.id)))
+      .limit(1);
+
+    const snap = (ord.shippingAddressSnapshot || {}) as Record<string, unknown>;
+    const subtotalMinor = vendorItems.reduce((sum, item) => sum + item.lineTotalMinor, 0);
+
+    return {
+      orderId: ord.id,
+      orderNumber: ord.orderNumber,
+      sellerOrderId: so?.id ?? null,
+      sellerOrderNumber: so?.sellerOrderNumber ?? null,
+      customerName: String(snap.fullName || ord.guestEmail || "Customer"),
+      customerEmail: ord.guestEmail ?? null,
+      customerPhone: (snap.phone ? String(snap.phone) : null) || ord.guestPhone || null,
+      shippingCity: snap.city ? String(snap.city) : null,
+      shippingState: snap.state ? String(snap.state) : null,
+      shippingPincode: snap.pincode ? String(snap.pincode) : null,
+      paymentStatus: ord.paymentStatus,
+      fulfillmentStatus: so?.fulfillmentStatus ?? ord.fulfillmentStatus,
+      carrier: so?.carrier ?? null,
+      trackingNumber: so?.trackingNumber ?? null,
+      subtotalMinor,
+      currency: ord.currency,
+      itemsCount: vendorItems.length,
+      items: vendorItems.map((i) => ({
+        id: i.id,
+        productId: i.productId,
+        productName: i.productNameSnapshot,
+        sku: i.skuSnapshot,
+        quantity: i.quantity,
+        unitPriceMinor: i.unitPriceMinor,
+        lineTotalMinor: i.lineTotalMinor,
+      })),
+      placedAt: ord.placedAt.toISOString(),
+      shippingAddress: {
+        fullName: String(snap.fullName || ord.guestEmail || "Customer"),
+        phone: (snap.phone ? String(snap.phone) : null) || ord.guestPhone || null,
+        line1: String(snap.line1 || ""),
+        line2: snap.line2 ? String(snap.line2) : null,
+        city: String(snap.city || ""),
+        state: String(snap.state || ""),
+        pincode: String(snap.pincode || ""),
+        country: String(snap.country || "India"),
+      },
+    };
+  } catch (err) {
+    console.warn("[VendorOrderDetail] DB read fallback:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
