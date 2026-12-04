@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Loader2,
@@ -16,12 +17,13 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { getCustomerProfileAction, updateCustomerProfileAction } from "@/features/account/actions";
-import { adminLoginAction, loginAction } from "@/features/auth/actions";
+import { adminLoginAction } from "@/features/auth/actions";
 import type { CustomerProfileDTO } from "@/features/account/schemas";
 
 const ADMIN_ROLES = ["administrator", "super_administrator", "catalogue_manager", "order_manager"];
 
 export default function ProfilePage() {
+  const router = useRouter();
   const [profile, setProfile] = useState<CustomerProfileDTO | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -37,11 +39,6 @@ export default function ProfilePage() {
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
   const [isAdminSubmitting, setIsAdminSubmitting] = useState(false);
-
-  // Unauthenticated user fallback login state
-  const [fallbackEmail, setFallbackEmail] = useState("");
-  const [fallbackPassword, setFallbackPassword] = useState("");
-  const [fallbackError, setFallbackError] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -99,41 +96,11 @@ export default function ProfilePage() {
     }
   };
 
-  const handleFallbackLoginSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setFallbackError(null);
-    setIsAdminSubmitting(true);
-
-    const formData = new FormData();
-    formData.append("email", fallbackEmail);
-    formData.append("password", fallbackPassword);
-
-    try {
-      // First try admin login if email or password looks like admin
-      const adminRes = await adminLoginAction(null, formData);
-      if (adminRes.success) {
-        window.location.href = "/admin";
-        return;
-      }
-
-      // Fallback to customer login
-      const custRes = await loginAction(null, formData);
-      if (custRes.success) {
-        const resData = custRes.data as { isAuthorizedAdmin?: boolean } | undefined;
-        if (resData?.isAuthorizedAdmin) {
-          window.location.href = "/admin";
-          return;
-        }
-        window.location.reload();
-      } else {
-        setFallbackError(custRes.error || adminRes.error || "Invalid credentials.");
-      }
-    } catch {
-      setFallbackError("Authentication failed. Please verify your connection.");
-    } finally {
-      setIsAdminSubmitting(false);
+  useEffect(() => {
+    if (!isLoading && !profile) {
+      router.replace("/account");
     }
-  };
+  }, [isLoading, profile, router]);
 
   if (isLoading) {
     return (
@@ -144,92 +111,12 @@ export default function ProfilePage() {
     );
   }
 
-  // 1. Unauthenticated View (User not signed in yet)
+  // 1. Unauthenticated View -> Redirect cleanly to /account
   if (!profile) {
     return (
-      <div className="max-w-md mx-auto px-4 sm:px-6 py-12">
-        <div className="rounded-2xl bg-white border border-gray-200/90 p-8 shadow-xl space-y-6">
-          <div className="text-center">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-ember to-ember-deep text-white font-black text-xl flex items-center justify-center mx-auto mb-3 shadow-md">
-              HS
-            </div>
-            <h1 className="text-xl font-bold text-gray-900">User Profile Sign In</h1>
-            <p className="text-xs text-gray-500 mt-1">
-              Sign in with your user account or administrator credentials.
-            </p>
-          </div>
-
-          {fallbackError && (
-            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>{fallbackError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleFallbackLoginSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={fallbackEmail}
-                  onChange={(e) => setFallbackEmail(e.target.value)}
-                  placeholder="user@example.com or hsspareparts01@admin.com"
-                  className="w-full bg-white border border-gray-300 rounded-xl pl-9 pr-3 py-2 text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-ember focus:ring-1 focus:ring-ember"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showAdminPassword ? "text" : "password"}
-                  required
-                  value={fallbackPassword}
-                  onChange={(e) => setFallbackPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-white border border-gray-300 rounded-xl pl-9 pr-9 py-2 text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-ember focus:ring-1 focus:ring-ember"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowAdminPassword(!showAdminPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showAdminPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isAdminSubmitting}
-              className="w-full btn-primary py-2.5 px-4 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-md hover:scale-[1.01] active:scale-[0.99] transition-all"
-            >
-              {isAdminSubmitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Verifying Credentials...</span>
-                </>
-              ) : (
-                <span>Sign In / Enter Admin</span>
-              )}
-            </button>
-          </form>
-
-          <div className="p-3 bg-gray-50 rounded-xl border border-gray-200/80 text-[11px] text-gray-500 text-center">
-            <span>Admin credentials (e.g. </span>
-            <code className="text-gray-800 font-mono font-bold">hsspareparts01@admin.com</code>
-            <span>) automatically redirect into the <strong>Admin Portal</strong>.</span>
-          </div>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 py-24 text-center">
+        <Loader2 className="w-8 h-8 animate-spin text-ember mx-auto mb-3" />
+        <p className="text-xs text-gray-500 font-medium">Redirecting to account sign in...</p>
       </div>
     );
   }

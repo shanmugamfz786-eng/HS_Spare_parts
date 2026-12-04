@@ -13,6 +13,7 @@ export interface NavCategoryItem {
   external?: boolean;
   highlight?: boolean;
   badge?: string;
+  description?: string;
   subcategories: NavSubItem[];
 }
 
@@ -170,6 +171,8 @@ export const NAVBAR_CATEGORIES: NavCategoryItem[] = [
     slug: "accessories",
     href: "/categories/accessories",
     subcategories: [
+      { name: "Alloy Wheels", slug: "alloy-wheels" },
+      { name: "Wheel Covers & Caps", slug: "wheel-covers-caps" },
       { name: "Wiper Blade", slug: "wiper-blade" },
       { name: "Wiper Arm & Link", slug: "wiper-arm-link" },
       { name: "Perfumes", slug: "perfumes" },
@@ -203,19 +206,185 @@ export {
 };
 
 /**
+ * Ensures the "Stock Clearance" category is always positioned at the very end of any category list.
+ */
+export function ensureStockClearanceAtEnd<T extends { slug?: string }>(items: T[]): T[] {
+  const withoutClearance = items.filter(
+    (c) => c.slug?.toLowerCase() !== "stock-clearance"
+  );
+  const clearance = items.filter(
+    (c) => c.slug?.toLowerCase() === "stock-clearance"
+  );
+  return [...withoutClearance, ...clearance];
+}
+
+/**
+ * Dynamically registers a custom top-level category into NAVBAR_CATEGORIES.
+ * Guarantees that "Stock Clearance" remains the last category in the list.
+ */
+export function registerCustomCategory(cat: {
+  name: string;
+  slug: string;
+  description?: string;
+  subcategories?: NavSubItem[];
+}): boolean {
+  const slugClean = cat.slug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(cat.slug).toLowerCase();
+  DELETED_CATEGORY_SLUGS.delete(slugClean);
+  DELETED_CATEGORY_SLUGS.delete(canon);
+  DELETED_CATEGORY_SLUGS.delete(cat.name.trim().toLowerCase());
+
+  const existing = NAVBAR_CATEGORIES.find(
+    (c) => c.slug.toLowerCase() === slugClean || c.id === slugClean
+  );
+  if (existing) {
+    return false;
+  }
+
+  const newItem: NavCategoryItem = {
+    id: slugClean,
+    name: cat.name.trim(),
+    slug: slugClean,
+    href: `/categories/${slugClean}`,
+    subcategories: cat.subcategories || [],
+  };
+
+  const clearanceIndex = NAVBAR_CATEGORIES.findIndex(
+    (c) => c.slug.toLowerCase() === "stock-clearance"
+  );
+
+  if (clearanceIndex !== -1) {
+    NAVBAR_CATEGORIES.splice(clearanceIndex, 0, newItem);
+  } else {
+    NAVBAR_CATEGORIES.push(newItem);
+  }
+
+  return true;
+}
+
+const DELETED_CATEGORY_SLUGS = new Set<string>();
+const DELETED_SUBCATEGORY_KEYS = new Set<string>();
+
+/**
+ * Dynamically unregisters (deletes) a top-level category and all its subcategories from NAVBAR_CATEGORIES.
+ */
+export function unregisterCategory(categorySlug: string): boolean {
+  const slugClean = categorySlug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(categorySlug).toLowerCase();
+  DELETED_CATEGORY_SLUGS.add(slugClean);
+  DELETED_CATEGORY_SLUGS.add(canon);
+
+  const index = NAVBAR_CATEGORIES.findIndex(
+    (c) =>
+      c.slug.toLowerCase() === slugClean ||
+      c.slug.toLowerCase() === canon ||
+      c.id.toLowerCase() === slugClean ||
+      c.id.toLowerCase() === canon
+  );
+  if (index !== -1) {
+    NAVBAR_CATEGORIES.splice(index, 1);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether a category slug has been deleted.
+ */
+export function isCategoryDeleted(categorySlug: string): boolean {
+  const slugClean = categorySlug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(categorySlug).toLowerCase();
+  return DELETED_CATEGORY_SLUGS.has(slugClean) || DELETED_CATEGORY_SLUGS.has(canon);
+}
+
+/**
+ * Synchronizes a list of deleted category slugs into NAVBAR_CATEGORIES.
+ */
+export function syncDeletedCategories(slugs: string[]): void {
+  for (const s of slugs) {
+    unregisterCategory(s);
+  }
+}
+
+/**
+ * Checks whether a subcategory under a given category slug has been deleted.
+ */
+export function isSubcategoryDeleted(categorySlug: string, subcategorySlug: string): boolean {
+  const catClean = categorySlug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(categorySlug).toLowerCase();
+  const subClean = subcategorySlug.trim().toLowerCase();
+  return (
+    DELETED_SUBCATEGORY_KEYS.has(`${catClean}:${subClean}`) ||
+    DELETED_SUBCATEGORY_KEYS.has(`${canon}:${subClean}`)
+  );
+}
+
+/**
+ * Dynamically unregisters (deletes) a subcategory from a category in NAVBAR_CATEGORIES.
+ */
+export function unregisterCustomSubcategory(categorySlug: string, subcategorySlug: string): boolean {
+  const catClean = categorySlug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(categorySlug).toLowerCase();
+  const subClean = subcategorySlug.trim().toLowerCase();
+
+  DELETED_SUBCATEGORY_KEYS.add(`${catClean}:${subClean}`);
+  DELETED_SUBCATEGORY_KEYS.add(`${canon}:${subClean}`);
+
+  let removed = false;
+  for (const cat of NAVBAR_CATEGORIES) {
+    if (
+      cat.slug.toLowerCase() === catClean ||
+      cat.slug.toLowerCase() === canon ||
+      resolveCanonicalCategorySlug(cat.slug).toLowerCase() === canon ||
+      cat.id.toLowerCase() === catClean ||
+      cat.id.toLowerCase() === canon
+    ) {
+      const idx = cat.subcategories.findIndex(
+        (s) => s.slug.trim().toLowerCase() === subClean
+      );
+      if (idx !== -1) {
+        cat.subcategories.splice(idx, 1);
+        removed = true;
+      }
+    }
+  }
+  return removed;
+}
+
+/**
+ * Synchronizes a list of deleted subcategories into NAVBAR_CATEGORIES.
+ */
+export function syncDeletedSubcategories(items: Array<{ categorySlug: string; slug: string }>): void {
+  for (const item of items) {
+    unregisterCustomSubcategory(item.categorySlug, item.slug);
+  }
+}
+
+/**
  * Dynamically registers a custom subcategory into NAVBAR_CATEGORIES.
  */
 export function registerCustomSubcategory(categorySlug: string, sub: NavSubItem): boolean {
-  const canon = resolveCanonicalCategorySlug(categorySlug);
+  const slugClean = categorySlug.trim().toLowerCase();
+  const canon = resolveCanonicalCategorySlug(categorySlug).toLowerCase();
+  const subSlugClean = sub.slug.trim().toLowerCase();
+
+  // If registering a subcategory, un-delete it from deleted keys
+  DELETED_SUBCATEGORY_KEYS.delete(`${slugClean}:${subSlugClean}`);
+  DELETED_SUBCATEGORY_KEYS.delete(`${canon}:${subSlugClean}`);
+
   const cat = NAVBAR_CATEGORIES.find(
-    (c) => c.slug === categorySlug || c.slug === canon || c.id === categorySlug
+    (c) =>
+      c.slug.toLowerCase() === slugClean ||
+      c.slug.toLowerCase() === canon ||
+      resolveCanonicalCategorySlug(c.slug).toLowerCase() === canon ||
+      c.id.toLowerCase() === slugClean ||
+      c.id.toLowerCase() === canon
   );
   if (!cat) return false;
-  const slugClean = sub.slug.trim().toLowerCase();
-  if (!cat.subcategories.some((s) => s.slug.trim().toLowerCase() === slugClean)) {
+  if (!cat.subcategories.some((s) => s.slug.trim().toLowerCase() === subSlugClean)) {
     cat.subcategories.push({
       name: sub.name.trim(),
-      slug: slugClean,
+      slug: subSlugClean,
       description: sub.description,
     });
     return true;

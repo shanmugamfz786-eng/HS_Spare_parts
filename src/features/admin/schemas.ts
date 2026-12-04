@@ -22,7 +22,10 @@ export const productFitmentInputSchema = z.object({
 export type ProductFitmentInput = z.infer<typeof productFitmentInputSchema>;
 
 export const productImageInputSchema = z.object({
-  url: z.string().url("Must be a valid image URL"),
+  url: z.string().min(1, "Image URL is required").refine(
+    (val) => val.startsWith("/") || /^https?:\/\//i.test(val) || val.startsWith("data:image/"),
+    { message: "Must be a valid image URL (http://, https://) or local path (/...)" }
+  ),
   storageKey: z.string().min(1, "Storage key is required").max(255),
   altText: z.string().max(255).default("Automotive spare part"),
   isPrimary: z.boolean().default(false),
@@ -48,7 +51,10 @@ export const adminCreateProductSchema = z.object({
   fitmentHint: z.string().max(255).optional().nullable(),
   oemReference: z.string().max(100).optional().nullable(),
   isOem: z.boolean().default(false),
-  primaryImageUrl: z.string().url().optional().nullable(),
+  primaryImageUrl: z.string().refine(
+    (val) => !val || val.startsWith("/") || /^https?:\/\//i.test(val) || val.startsWith("data:image/"),
+    { message: "Must be a valid image URL or path" }
+  ).optional().nullable(),
   images: z.array(productImageInputSchema).max(8, "Maximum 8 images allowed per product").optional().default([]),
 
   // Independent Sourcing Classification: Genuine OEM vs Branded Aftermarket
@@ -74,6 +80,8 @@ export const adminCreateProductSchema = z.object({
   testedStatus: z.string().max(255).optional().nullable(),
   inspectionStatus: z.enum(["pending", "inspected", "failed"]).optional().nullable(),
   warrantyDetails: z.string().max(255).optional().nullable(),
+  returnable: z.boolean().optional().nullable(),
+  returnWindowDays: z.number().int().min(0).max(90).optional().nullable(),
 });
 
 export type AdminCreateProductInput = z.input<typeof adminCreateProductSchema>;

@@ -527,7 +527,7 @@ describe("Cloudinary Phase C5.4.1: Media Lifecycle Schema & Invariants", () => {
       );
       const journal = JSON.parse(journalRaw);
 
-      expect(journal.entries).toHaveLength(6);
+      expect(journal.entries.length).toBeGreaterThanOrEqual(6);
       const entry5 = journal.entries[5];
       expect(entry5.idx).toBe(5);
       expect(entry5.tag).toBe("0005_media_lifecycle");

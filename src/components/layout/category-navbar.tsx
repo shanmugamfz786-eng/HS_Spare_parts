@@ -3,12 +3,27 @@
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { ChevronDown, Sparkles } from "lucide-react";
-import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
+import { NAVBAR_CATEGORIES, type NavCategoryItem, ensureStockClearanceAtEnd } from "@/lib/constants/navigation";
 
 export function CategoryNavbar() {
+  const [categories, setCategories] = useState<NavCategoryItem[]>(() =>
+    ensureStockClearanceAtEnd(NAVBAR_CATEGORIES)
+  );
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Sync live categories from API
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCategories(ensureStockClearanceAtEnd(data));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -60,7 +75,7 @@ export function CategoryNavbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <ul className="flex items-center justify-between gap-1 overflow-x-visible py-0">
-          {NAVBAR_CATEGORIES.map((category) => {
+          {categories.map((category) => {
             const hasSubcategories = category.subcategories && category.subcategories.length > 0;
             const isOpen = activeDropdown === category.id;
 

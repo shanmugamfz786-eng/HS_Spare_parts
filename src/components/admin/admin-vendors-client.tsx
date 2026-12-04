@@ -1,0 +1,499 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Store,
+  Search,
+  Plus,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  XCircle,
+  PauseCircle,
+  ExternalLink,
+  X,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import type { AdminVendorListItemDTO } from "@/features/vendors/admin-service";
+import { createAdminVendorAction } from "@/features/vendors/admin-actions";
+import type { VendorCapability, VendorStatus } from "@/lib/db/schema/vendors";
+
+interface AdminVendorsClientProps {
+  initialItems: AdminVendorListItemDTO[];
+  initialTotalCount: number;
+  initialPage: number;
+  initialPageSize: number;
+  initialTotalPages: number;
+  initialSearch: string;
+  initialStatus: string;
+  initialCapability: string;
+}
+
+const STATUS_BADGES: Record<
+  VendorStatus,
+  { label: string; className: string; icon: React.ElementType }
+> = {
+  active: {
+    label: "Active",
+    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    icon: CheckCircle2,
+  },
+  pending_review: {
+    label: "Pending Review",
+    className: "bg-amber-50 text-amber-800 border-amber-200",
+    icon: Clock,
+  },
+  suspended: {
+    label: "Suspended",
+    className: "bg-rose-50 text-rose-700 border-rose-200",
+    icon: AlertTriangle,
+  },
+  rejected: {
+    label: "Rejected",
+    className: "bg-red-50 text-red-700 border-red-200",
+    icon: XCircle,
+  },
+  inactive: {
+    label: "Inactive",
+    className: "bg-gray-100 text-gray-600 border-gray-200",
+    icon: PauseCircle,
+  },
+};
+
+export function AdminVendorsClient({
+  initialItems,
+  initialTotalCount,
+  initialPage,
+  initialTotalPages,
+  initialSearch,
+  initialStatus,
+  initialCapability,
+}: AdminVendorsClientProps) {
+  const router = useRouter();
+  const [search, setSearch] = useState(initialSearch);
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [capabilityFilter, setCapabilityFilter] = useState(initialCapability);
+
+  // Create modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [businessName, setBusinessName] = useState("");
+  const [contactPerson, setContactPerson] = useState("");
+  const [businessEmail, setBusinessEmail] = useState("");
+  const [businessPhone, setBusinessPhone] = useState("");
+  const [taxIdentifier, setTaxIdentifier] = useState("");
+  const [capabilities, setCapabilities] = useState<VendorCapability[]>(["supplier"]);
+  const [adminNotes, setAdminNotes] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const applyFilters = (nextPage = 1, nextStatus = statusFilter, nextCap = capabilityFilter, nextSearch = search) => {
+    const params = new URLSearchParams();
+    if (nextSearch.trim()) params.set("search", nextSearch.trim());
+    if (nextStatus !== "all") params.set("status", nextStatus);
+    if (nextCap !== "all") params.set("capability", nextCap);
+    if (nextPage > 1) params.set("page", String(nextPage));
+    const qs = params.toString();
+    router.push(qs ? `/admin/vendors?${qs}` : "/admin/vendors");
+  };
+
+  const toggleCapability = (cap: VendorCapability) => {
+    setCapabilities((prev) =>
+      prev.includes(cap) ? prev.filter((c) => c !== cap) : [...prev, cap]
+    );
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    if (capabilities.length === 0) {
+      setFormError("Select at least one capability (Supplier or Marketplace Seller).");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const res = await createAdminVendorAction({
+      businessName,
+      contactPerson: contactPerson || null,
+      businessEmail,
+      businessPhone: businessPhone || null,
+      taxIdentifier: taxIdentifier || null,
+      capabilities,
+      adminNotes: adminNotes || null,
+    });
+    setIsSubmitting(false);
+
+    if (!res.success || !res.data) {
+      setFormError(res.error || "Failed to create vendor.");
+      return;
+    }
+
+    setIsCreateOpen(false);
+    router.push(`/admin/vendors/${res.data.id}`);
+    router.refresh();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-ember/10 border border-ember/20 flex items-center justify-center text-ember shrink-0">
+            <Store className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-black text-gray-900 tracking-tight">
+                Vendor Directory
+              </h1>
+              <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
+                {initialTotalCount} Total
+              </span>
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Register suppliers and marketplace sellers, assign capabilities, and review verification records.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setFormError(null);
+            setIsCreateOpen(true);
+          }}
+          className="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Register Vendor</span>
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyFilters(1);
+          }}
+          className="relative flex-1"
+        >
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by business name, email, vendor code, or contact..."
+            className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+          />
+        </form>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            applyFilters(1, e.target.value, capabilityFilter);
+          }}
+          className="px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50 text-gray-800 font-medium focus:outline-none focus:border-ember"
+        >
+          <option value="all">All Statuses</option>
+          <option value="pending_review">Pending Review</option>
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+          <option value="rejected">Rejected</option>
+          <option value="inactive">Inactive</option>
+        </select>
+
+        <select
+          value={capabilityFilter}
+          onChange={(e) => {
+            setCapabilityFilter(e.target.value);
+            applyFilters(1, statusFilter, e.target.value);
+          }}
+          className="px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50 text-gray-800 font-medium focus:outline-none focus:border-ember"
+        >
+          <option value="all">All Capabilities</option>
+          <option value="supplier">Supplier</option>
+          <option value="marketplace_seller">Marketplace Seller</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={() => applyFilters(1)}
+          className="px-4 py-2 rounded-xl bg-[#090D18] text-white text-xs font-bold hover:bg-gray-800 transition-colors cursor-pointer"
+        >
+          Filter
+        </button>
+      </div>
+
+      {/* Vendors Table */}
+      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs overflow-hidden">
+        {initialItems.length === 0 ? (
+          <div className="p-12 text-center space-y-2">
+            <Store className="w-8 h-8 text-gray-300 mx-auto" />
+            <p className="text-sm font-bold text-gray-900">No vendors found</p>
+            <p className="text-xs text-gray-500">
+              Try adjusting your search filters or register a new vendor organization.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-[#F8F9FA] border-b border-gray-200 text-gray-500 uppercase text-[10px] tracking-wider font-bold">
+                  <th className="py-3 px-4">Vendor</th>
+                  <th className="py-3 px-4">Code</th>
+                  <th className="py-3 px-4">Contact</th>
+                  <th className="py-3 px-4">Capabilities</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {initialItems.map((v) => {
+                  const badge = STATUS_BADGES[v.status] || STATUS_BADGES.pending_review;
+                  const BadgeIcon = badge.icon;
+                  return (
+                    <tr key={v.id} className="hover:bg-gray-50/70 transition-colors">
+                      <td className="py-3.5 px-4">
+                        <Link
+                          href={`/admin/vendors/${v.id}`}
+                          className="font-bold text-gray-900 hover:text-ember transition-colors block"
+                        >
+                          {v.businessName}
+                        </Link>
+                        <span className="text-[11px] text-gray-500">{v.businessEmail}</span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-gray-700">
+                        {v.vendorCode || <span className="text-gray-400 italic">Pending</span>}
+                      </td>
+                      <td className="py-3.5 px-4 text-gray-700">
+                        <div>{v.contactPerson || "—"}</div>
+                        {v.businessPhone && (
+                          <div className="text-[11px] text-gray-400">{v.businessPhone}</div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-wrap gap-1">
+                          {v.capabilities
+                            .filter((c) => c.status !== "inactive")
+                            .map((c) => (
+                              <span
+                                key={c.capability}
+                                className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-200"
+                              >
+                                {c.capability === "supplier" ? "Supplier" : "Marketplace Seller"}
+                              </span>
+                            ))}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badge.className}`}
+                        >
+                          <BadgeIcon className="w-3 h-3" />
+                          <span>{badge.label}</span>
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Link
+                          href={`/admin/vendors/${v.id}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:border-ember hover:text-ember text-[11px] font-bold text-gray-700 transition-colors"
+                        >
+                          <span>Manage</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {initialTotalPages > 1 && (
+          <div className="px-4 py-3 border-t border-gray-100 bg-[#F8F9FA] flex items-center justify-between text-xs text-gray-600">
+            <span>
+              Page {initialPage} of {initialTotalPages}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={initialPage <= 1}
+                onClick={() => applyFilters(initialPage - 1)}
+                className="p-1.5 rounded-lg border border-gray-200 bg-white disabled:opacity-40 hover:border-gray-300 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={initialPage >= initialTotalPages}
+                onClick={() => applyFilters(initialPage + 1)}
+                className="p-1.5 rounded-lg border border-gray-200 bg-white disabled:opacity-40 hover:border-gray-300 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Create Vendor Modal */}
+      {isCreateOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-[#090D18] text-white">
+              <h2 className="text-sm font-black tracking-tight">Register New Vendor</h2>
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(false)}
+                className="text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="p-5 space-y-4">
+              {formError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                  {formError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Business Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  placeholder="e.g. Sri Murugan Auto Spares Pvt Ltd"
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Business Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={businessEmail}
+                    onChange={(e) => setBusinessEmail(e.target.value)}
+                    placeholder="orders@vendor.com"
+                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Business Phone
+                  </label>
+                  <input
+                    type="text"
+                    value={businessPhone}
+                    onChange={(e) => setBusinessPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Contact Person
+                  </label>
+                  <input
+                    type="text"
+                    value={contactPerson}
+                    onChange={(e) => setContactPerson(e.target.value)}
+                    placeholder="Primary contact name"
+                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Tax / GST Identifier (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={taxIdentifier}
+                    onChange={(e) => setTaxIdentifier(e.target.value)}
+                    placeholder="e.g. 33AABCU9603R1ZM"
+                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                  Assigned Capabilities
+                </label>
+                <div className="flex gap-3">
+                  <label className="flex items-center gap-2 text-xs text-gray-800 bg-gray-50 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={capabilities.includes("supplier")}
+                      onChange={() => toggleCapability("supplier")}
+                      className="text-ember focus:ring-ember rounded"
+                    />
+                    <span className="font-semibold">Supplier (Procurement)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-gray-800 bg-gray-50 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={capabilities.includes("marketplace_seller")}
+                      onChange={() => toggleCapability("marketplace_seller")}
+                      className="text-ember focus:ring-ember rounded"
+                    />
+                    <span className="font-semibold">Marketplace Seller</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Admin Notes (Internal)
+                </label>
+                <textarea
+                  rows={2}
+                  value={adminNotes}
+                  onChange={(e) => setAdminNotes(e.target.value)}
+                  placeholder="Onboarding notes..."
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="btn-primary px-5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Create Vendor</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductByIdOrSlug } from "@/server/catalogue/catalogue-service";
+import { getApprovedSellerOffersForProduct } from "@/features/vendors/seller-listing-service";
 import { ProductGallery } from "@/components/catalogue/product-gallery";
 import { ProductPurchaseActions } from "@/components/catalogue/product-purchase-actions";
 import { ProductTabs } from "@/components/catalogue/product-tabs";
@@ -9,11 +10,10 @@ import { STORE_POLICY_CONFIG } from "@/lib/constants/store-config";
 import { formatMoney } from "@/lib/money";
 import {
   ShieldCheck,
-  Truck,
-  RotateCcw,
   Info,
   Car,
-  Star,
+  RotateCcw,
+  Ban,
 } from "lucide-react";
 
 interface ProductPageProps {
@@ -29,6 +29,10 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   if (!product) {
     notFound();
   }
+
+  const sellerOffers = product.isDemo
+    ? []
+    : await getApprovedSellerOffersForProduct(product.id);
 
   const savingsPercent =
     product.compareAtPriceMinor && product.compareAtPriceMinor > product.priceMinor
@@ -143,38 +147,21 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               </div>
 
               {/* Product Title */}
-              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight mb-2 leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight mb-3 leading-tight">
                 {product.name}
               </h1>
 
-              {/* Star Ratings & Review Counter */}
-              <div className="flex items-center gap-2 mb-4">
-                <div className="flex items-center text-gray-300">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Star key={star} className="w-4 h-4 text-gray-300" />
-                  ))}
-                </div>
-                <span className="text-xs text-gray-500">No customer reviews yet</span>
-                <span className="text-gray-300">•</span>
-                <a href="#customer-reviews" className="text-xs text-ember hover:underline font-semibold">
-                  Write a review
-                </a>
-              </div>
-
-              {/* SKU and OEM References */}
-              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-6 font-mono">
-                <span className="bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-200">
-                  SKU: <strong className="text-gray-800">{product.sku}</strong>
-                </span>
-                {product.oemReference && (
-                  <span className="bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-200">
-                    OEM Ref: <strong className="text-gray-800">{product.oemReference}</strong>
+              {/* OEM Reference if entered */}
+              {(product.oemNumber || product.oemReference) && (
+                <div className="flex items-center gap-2 text-xs text-gray-600 mb-4 font-mono">
+                  <span className="bg-gray-100 text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200">
+                    OEM Part No: <strong>{product.oemNumber || product.oemReference}</strong>
                   </span>
-                )}
-              </div>
+                </div>
+              )}
 
               {/* Price Box */}
-              <div className="p-4 sm:p-5 rounded-xl bg-[#F8F9FA] border border-gray-200/90 mb-6">
+              <div className="p-4 sm:p-5 rounded-xl bg-[#F8F9FA] border border-gray-200/90 mb-5">
                 <div className="flex items-baseline gap-3 mb-1">
                   <span className="text-3xl sm:text-4xl font-black text-gray-900">
                     {formatMoney(product.priceMinor)}
@@ -191,87 +178,41 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                   )}
                 </div>
                 <span className="text-xs text-gray-500">
-                  {STORE_POLICY_CONFIG.taxPolicy} • {STORE_POLICY_CONFIG.shippingClaim}
+                  {STORE_POLICY_CONFIG.taxPolicy}
                 </span>
               </div>
 
-              {/* Product Condition & Disclosures Card */}
-              {product.condition === "used" ? (
-                <div className="p-4 sm:p-5 rounded-xl bg-amber-500/5 border border-amber-300/60 mb-6 space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-amber-200">
-                    <span className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                      <span>Pre-Owned Condition Record</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
-                      Pre-Owned Part
-                    </span>
-                  </div>
-
-                  {product.conditionNotes ? (
-                    <div className="text-xs">
-                      <strong className="text-gray-900 block mb-0.5 font-semibold">Condition Notes:</strong>
-                      <p className="text-gray-700">{product.conditionNotes}</p>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-gray-500 italic">No intake condition notes recorded for this item.</p>
-                  )}
-
-                  {product.visibleWearOrDefects && (
-                    <div className="text-xs">
-                      <strong className="text-gray-900 block mb-0.5 font-semibold">Visible Wear &amp; Disclosures:</strong>
-                      <p className="text-gray-700">{product.visibleWearOrDefects}</p>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-amber-200/60 text-xs">
-                    <div>
-                      <span className="text-gray-500 block text-[11px]">Testing Status:</span>
-                      <span className="font-semibold text-gray-900">{product.testedStatus || "Not recorded / Untested"}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-500 block text-[11px]">Warranty Coverage:</span>
-                      <span className="font-semibold text-gray-900">{product.warrantyDetails || "Not configured"}</span>
-                    </div>
-                  </div>
-                </div>
-              ) : product.condition === "new" ? (
-                <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-300/60 mb-6 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                      <span>Condition: Brand New</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                      New Component
-                    </span>
-                  </div>
-                  {product.warrantyDetails ? (
-                    <p className="text-xs text-gray-600">{product.warrantyDetails}</p>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 mb-6 space-y-1">
-                  <span className="text-xs font-bold text-gray-800 block">
-                    Condition Status: Unclassified
-                  </span>
-                  <p className="text-xs text-gray-500">
-                    This catalogue record does not have an explicit condition assigned. Please verify part specifications before purchase.
-                  </p>
+              {/* Condition Notes (only shown if notes were actually recorded) */}
+              {product.conditionNotes && (
+                <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200/80 mb-5 text-xs text-amber-950">
+                  <span className="font-bold block mb-1">Condition Notes:</span>
+                  <p className="text-amber-900/90 leading-relaxed">{product.conditionNotes}</p>
                 </div>
               )}
 
-              {/* Stock Availability Badge */}
-              <div className="flex items-center gap-2 mb-6">
+              {/* Stock Availability & Return Policy Badges */}
+              <div className="flex flex-wrap items-center gap-2 mb-5">
                 {product.inStock ? (
                   <div className="inline-flex items-center gap-2 text-xs font-bold text-green-700 bg-green-50 px-3 py-1.5 rounded-full border border-green-200">
                     <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                    <span>In Stock — Dispatch Ready</span>
+                    <span>In Stock — Available Now</span>
                   </div>
                 ) : (
                   <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-full border border-amber-200">
                     <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span>Out of Stock / Backorder</span>
+                    <span>Out of Stock</span>
+                  </div>
+                )}
+
+                {product.returnable !== false && (product.returnWindowDays ?? 7) > 0 ? (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200">
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{product.returnWindowDays ?? 7}-Day Returnable</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 bg-gray-100 px-3 py-1.5 rounded-full border border-gray-200">
+                    <Ban className="w-3.5 h-3.5 text-gray-500" />
+                    <span>Non-Returnable</span>
                   </div>
                 )}
               </div>
@@ -298,17 +239,31 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 isDemo={Boolean(product.isDemo)}
               />
 
-              {/* Policy Trust Strip */}
-              <div className="grid grid-cols-2 gap-3 text-xs text-gray-600 pt-3 border-t border-gray-100">
-                <div className="flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-ember flex-shrink-0" />
-                  <span>Pan-India Courier Network</span>
+              {sellerOffers.length > 0 && (
+                <div className="pt-4 border-t border-gray-100 space-y-2">
+                  <div className="text-xs font-black uppercase tracking-wider text-gray-700">
+                    Marketplace Seller Offers ({sellerOffers.length})
+                  </div>
+                  <div className="space-y-2">
+                    {sellerOffers.map((offer) => (
+                      <div
+                        key={offer.listingId}
+                        className="p-3 rounded-xl bg-[#F8F9FA] border border-gray-200 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-gray-900">{offer.sellerName}</div>
+                          <div className="text-[11px] text-gray-500 uppercase">
+                            {offer.condition} • {offer.availableQuantity} in stock
+                          </div>
+                        </div>
+                        <div className="font-black text-gray-900">
+                          {formatMoney(offer.listingPriceMinor)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-ember flex-shrink-0" />
-                  <span>{STORE_POLICY_CONFIG.returnWindowDays}-Day Return Policy (Provisional)</span>
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </div>

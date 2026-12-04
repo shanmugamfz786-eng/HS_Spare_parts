@@ -1,31 +1,25 @@
 "use client";
 
-import React, { useState, useTransition, useMemo } from "react";
+import React, { useState, useTransition, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Save,
-  Plus,
-  ShieldCheck,
   AlertCircle,
   CheckCircle2,
   Loader2,
-  Sparkles,
+  BadgeCheck,
   RefreshCw,
-  FileText,
-  Trash2,
-  Wrench,
-  Percent,
   ExternalLink,
-  Globe,
 } from "lucide-react";
 import {
   updateAdminProductAction,
   publishAdminProductAction,
 } from "@/features/admin/actions";
+import { vendorUpdateProductAction } from "@/features/vendors/product-actions";
 import type { ProductImageInput, ProductFitmentInput } from "@/features/admin/schemas";
-import type { AdminProductDetail } from "@/features/admin/service";
+import type { AdminProductDetail, AdminCategoryItem } from "@/features/admin/service";
 import { AdminProductImageUploader } from "@/components/admin/admin-product-image-uploader";
 import {
   APPROVED_CATEGORIES,
@@ -33,8 +27,6 @@ import {
   APPROVED_VEHICLE_MAKES,
   USED_CONDITION_GRADES,
   USED_CONDITION_GRADE_LABELS,
-  INSPECTION_STATUSES,
-  INSPECTION_STATUS_LABELS,
   generateStandardSku,
   resolveCanonicalCategorySlug,
   type ProductOrigin,
@@ -43,69 +35,134 @@ import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
 
 interface AdminEditProductFormProps {
   initialProduct: AdminProductDetail;
+  categories?: AdminCategoryItem[];
+  brands?: Array<{ name: string; slug: string }>;
+  mode?: "admin" | "vendor";
 }
 
-export function AdminEditProductForm({ initialProduct }: AdminEditProductFormProps) {
+export function AdminEditProductForm({
+  initialProduct,
+  categories,
+  brands,
+  mode = "admin",
+}: AdminEditProductFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   // Status state
   const [status, setStatus] = useState<string>(initialProduct.status || "active");
 
-  // Independent Classification: Origin & Condition
-  const [origin, setOrigin] = useState<ProductOrigin>(
+  // Origin (preserved silently for database schema integrity)
+  const [origin] = useState<ProductOrigin>(
     initialProduct.origin || (initialProduct.isOem ? "genuine_oem" : "branded_aftermarket")
   );
-  const [condition, setCondition] = useState<"new" | "used" | null>(
-    initialProduct.condition === "unclassified" ? null : initialProduct.condition
-  );
 
-  // Section A: Basic Details State
-  const [name, setName] = useState(initialProduct.name);
-  const [sku, setSku] = useState(initialProduct.sku);
-  const [category, setCategory] = useState(
-    resolveCanonicalCategorySlug(initialProduct.categoryId || "engine-parts")
+  // Product Condition
+  const [condition, setCondition] = useState<"new" | "used">(
+    initialProduct.condition === "new" ? "new" : "used"
   );
-  const [subcategoryId, setSubcategoryId] = useState(initialProduct.subcategoryId || "");
-  const [brand, setBrand] = useState(initialProduct.brandName || "Bosch");
-  const [partNumber, setPartNumber] = useState(initialProduct.partNumber || "");
-  const [oemNumber, setOemNumber] = useState(initialProduct.oemNumber || initialProduct.oemReference || "");
-  const [description, setDescription] = useState(initialProduct.description || "");
-  const [fitmentHint, setFitmentHint] = useState(initialProduct.fitmentHint || "");
-
-  // Section B: Used Disclosures State
-  const [conditionGrade, setConditionGrade] = useState(initialProduct.conditionGrade || "");
-  const [inspectionStatus, setInspectionStatus] = useState<"pending" | "inspected" | "failed" | "">(
-    (initialProduct.inspectionStatus as "pending" | "inspected" | "failed") || ""
-  );
-  const [testedStatus, setTestedStatus] = useState(initialProduct.testedStatus || "");
+  const [conditionGrade, setConditionGrade] = useState(initialProduct.conditionGrade || "A");
   const [conditionNotes, setConditionNotes] = useState(initialProduct.conditionNotes || "");
-  const [visibleWearOrDefects, setVisibleWearOrDefects] = useState(initialProduct.visibleWearOrDefects || "");
-  const [warrantyDetails, setWarrantyDetails] = useState(initialProduct.warrantyDetails || "");
 
-  // Section C: Vehicle Compatibility Fitments
-  const [fitments, setFitments] = useState<ProductFitmentInput[]>(
-    Array.isArray(initialProduct.fitments) ? (initialProduct.fitments as ProductFitmentInput[]) : []
+  // Basic Product Details
+  const [name, setName] = useState(initialProduct.name || "");
+  const [sku, setSku] = useState(initialProduct.sku || "");
+
+  // Resolve initial category slug cleanly handling UUIDs or names
+  const initialCategorySlug = useMemo(() => {
+    const isUuid = (val?: string | null) =>
+      Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+
+    if (initialProduct.categorySlug && !isUuid(initialProduct.categorySlug)) {
+      return resolveCanonicalCategorySlug(initialProduct.categorySlug);
+    }
+    if (categories && categories.length > 0) {
+      const match = categories.find(
+        (c) =>
+          c.id === initialProduct.categoryId ||
+          c.slug === initialProduct.categoryId ||
+          c.slug === initialProduct.categorySlug
+      );
+      if (match) return resolveCanonicalCategorySlug(match.slug);
+    }
+    if (initialProduct.categoryName) {
+      const nameLower = initialProduct.categoryName.toLowerCase();
+      const navMatch = NAVBAR_CATEGORIES.find((c) => c.name.toLowerCase() === nameLower);
+      if (navMatch) return navMatch.slug;
+      const apprMatch = APPROVED_CATEGORIES.find((c) => c.name.toLowerCase() === nameLower);
+      if (apprMatch) return apprMatch.slug;
+    }
+    if (initialProduct.categoryId && !isUuid(initialProduct.categoryId)) {
+      return resolveCanonicalCategorySlug(initialProduct.categoryId);
+    }
+    return "accessories";
+  }, [initialProduct, categories]);
+
+  const [category, setCategory] = useState(initialCategorySlug);
+  const [subcategoryId, setSubcategoryId] = useState(initialProduct.subcategoryId || "");
+  const [isCustomSubcategory, setIsCustomSubcategory] = useState(false);
+  const [customSubcategory, setCustomSubcategory] = useState("");
+
+  const [brand, setBrand] = useState(initialProduct.brandName || "Maruti Suzuki");
+  const [isCustomBrand, setIsCustomBrand] = useState(false);
+  const [customBrand, setCustomBrand] = useState("");
+
+  // Parse existing fitment and specifications
+  const firstFitment = useMemo(() => {
+    return Array.isArray(initialProduct.fitments) && initialProduct.fitments.length > 0
+      ? (initialProduct.fitments[0] as ProductFitmentInput)
+      : null;
+  }, [initialProduct.fitments]);
+
+  const parsedSpec = useMemo(() => {
+    const notes = firstFitment?.notes || "";
+    let size = "";
+    let pos = "";
+    let col = "";
+
+    const posMatch = notes.match(/Position:\s*([^•]+)/i);
+    if (posMatch && posMatch[1]) pos = posMatch[1].trim();
+
+    const sizeMatch = notes.match(/(?:Spec|Size):\s*([^•]+)/i);
+    if (sizeMatch && sizeMatch[1]) size = sizeMatch[1].trim();
+
+    const colMatch = notes.match(/Colour:\s*([^•]+)/i);
+    if (colMatch && colMatch[1]) col = colMatch[1].trim();
+
+    return { size, pos, col, rawNotes: notes };
+  }, [firstFitment]);
+
+  // Vehicle Compatibility & Specifications
+  const [vehicleModel, setVehicleModel] = useState(firstFitment?.model || "");
+  const [vehicleVariant, setVehicleVariant] = useState(firstFitment?.variant || "");
+  const [vehicleYearStart, setVehicleYearStart] = useState(
+    firstFitment?.yearStart ? String(firstFitment.yearStart) : ""
   );
-  const [fitmentMake, setFitmentMake] = useState("");
-  const [fitmentModel, setFitmentModel] = useState("");
-  const [fitmentVariant, setFitmentVariant] = useState("");
-  const [fitmentYearStart, setFitmentYearStart] = useState("2015");
-  const [fitmentYearEnd, setFitmentYearEnd] = useState("");
-  const [fitmentFuel, setFitmentFuel] = useState("");
-  const [fitmentTransmission, setFitmentTransmission] = useState("");
-  const [fitmentNotes, setFitmentNotes] = useState("");
-  const [fitmentVerified, setFitmentVerified] = useState<"verified" | "unverified" | "oem_cross_ref">("verified");
+  const [vehicleYearEnd, setVehicleYearEnd] = useState(
+    firstFitment?.yearEnd ? String(firstFitment.yearEnd) : ""
+  );
+  const [vehicleFuel, setVehicleFuel] = useState(firstFitment?.fuelType || "");
+  const [vehicleTransmission, setVehicleTransmission] = useState(firstFitment?.transmission || "");
+  const [partPlacement, setPartPlacement] = useState(parsedSpec.pos || "");
+  const [partNumber, setPartNumber] = useState(initialProduct.partNumber || initialProduct.oemNumber || "");
+  const [dimensions, setDimensions] = useState(parsedSpec.size || "");
+  const [colour, setColour] = useState(parsedSpec.col || "");
 
-  // Section D: Pricing & Stock State
+  // Pricing & Inventory
   const [priceRupees, setPriceRupees] = useState((initialProduct.priceMinor / 100).toString());
-  const [compareAtPriceRupees, setCompareAtPriceRupees] = useState(
-    initialProduct.compareAtPriceMinor ? (initialProduct.compareAtPriceMinor / 100).toString() : ""
-  );
   const [stockQuantity, setStockQuantity] = useState(initialProduct.stockQuantity?.toString() || "1");
-  const [lowStockThreshold, setLowStockThreshold] = useState("3");
+  const [lowStockThreshold, setLowStockThreshold] = useState(
+    initialProduct.lowStockThreshold !== undefined ? String(initialProduct.lowStockThreshold) : "2"
+  );
+  const [returnable, setReturnable] = useState(initialProduct.returnable !== false);
+  const [returnWindowDays, setReturnWindowDays] = useState(
+    initialProduct.returnWindowDays ? String(initialProduct.returnWindowDays) : "7"
+  );
 
-  // Section E: Images & Media State (Cloudinary)
+  // Description
+  const [description, setDescription] = useState(initialProduct.description || "");
+
+  // Photos
   const [images, setImages] = useState<ProductImageInput[]>(
     initialProduct.images.map((img) => ({
       url: img.url,
@@ -116,184 +173,241 @@ export function AdminEditProductForm({ initialProduct }: AdminEditProductFormPro
     }))
   );
   const [isUploadingImages, setIsUploadingImages] = useState(false);
-
-  // Staged deletions for persisted assets
   const [stagedDeletedStorageKeys, setStagedDeletedStorageKeys] = useState<string[]>([]);
 
-  // Status message
+  // Feedback State
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  // Dynamic subcategories for selected category (prioritizing Storefront top-navbar taxonomy)
+  // Dynamic category options (combining live DB categories and official navbar categories)
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { slug: string; name: string }>();
+
+    if (categories && categories.length > 0) {
+      for (const c of categories) {
+        map.set(c.slug.toLowerCase(), { slug: c.slug, name: c.name });
+      }
+    }
+
+    for (const c of NAVBAR_CATEGORIES) {
+      if (!map.has(c.slug.toLowerCase())) {
+        map.set(c.slug.toLowerCase(), { slug: c.slug, name: c.name });
+      }
+    }
+
+    const canon = resolveCanonicalCategorySlug(category).toLowerCase();
+    if (!map.has(category.toLowerCase()) && !map.has(canon)) {
+      map.set(category.toLowerCase(), {
+        slug: category,
+        name: initialProduct.categoryName || category.replace(/-/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+      });
+    }
+
+    return Array.from(map.values());
+  }, [categories, category, initialProduct.categoryName]);
+
+  // Dynamic subcategories for selected category
   const availableSubcategories = useMemo(() => {
-    const canon = resolveCanonicalCategorySlug(category);
+    const canon = resolveCanonicalCategorySlug(category).toLowerCase();
+    const catLower = category.toLowerCase();
+
+    if (categories && categories.length > 0) {
+      const liveMatch = categories.find(
+        (c) =>
+          c.slug.toLowerCase() === catLower ||
+          c.slug.toLowerCase() === canon ||
+          resolveCanonicalCategorySlug(c.slug).toLowerCase() === canon ||
+          c.id === category
+      );
+      if (liveMatch && liveMatch.subcategories && liveMatch.subcategories.length > 0) {
+        return liveMatch.subcategories;
+      }
+    }
+
     const nav = NAVBAR_CATEGORIES.find(
-      (c) => c.slug === category || c.slug === canon || resolveCanonicalCategorySlug(c.slug) === canon
+      (c) =>
+        c.slug.toLowerCase() === catLower ||
+        c.slug.toLowerCase() === canon ||
+        resolveCanonicalCategorySlug(c.slug).toLowerCase() === canon
     );
     if (nav && nav.subcategories && nav.subcategories.length > 0) {
       return nav.subcategories;
     }
-    const appr = APPROVED_CATEGORIES.find(
-      (c) => c.slug === category || c.slug === canon
-    );
-    return appr?.subcategories || [];
-  }, [category]);
 
-  // Dynamic models for fitment make
+    return [];
+  }, [category, categories]);
+
+  // Handle switching category
+  const handleCategoryChange = (newCat: string) => {
+    setCategory(newCat);
+    setIsCustomSubcategory(false);
+    setCustomSubcategory("");
+
+    const catLower = newCat.toLowerCase();
+    const canon = resolveCanonicalCategorySlug(newCat).toLowerCase();
+    let subs: Array<{ slug: string; name: string }> = [];
+
+    if (categories && categories.length > 0) {
+      const live = categories.find(
+        (c) =>
+          c.slug.toLowerCase() === catLower ||
+          c.slug.toLowerCase() === canon ||
+          c.id === newCat
+      );
+      if (live && live.subcategories && live.subcategories.length > 0) {
+        subs = live.subcategories;
+      }
+    }
+    if (subs.length === 0) {
+      const nav = NAVBAR_CATEGORIES.find(
+        (c) =>
+          c.slug.toLowerCase() === catLower ||
+          c.slug.toLowerCase() === canon ||
+          c.id.toLowerCase() === catLower
+      );
+      if (nav && nav.subcategories && nav.subcategories.length > 0) {
+        subs = nav.subcategories;
+      }
+    }
+
+    if (subs.length > 0 && subs[0]) {
+      setSubcategoryId(subs[0].slug);
+    } else {
+      setSubcategoryId("");
+    }
+  };
+
+  const effectiveBrand = isCustomBrand ? customBrand.trim() : brand.trim();
   const activeMakeObj = useMemo(
-    () => APPROVED_VEHICLE_MAKES.find((m) => m.name === fitmentMake),
-    [fitmentMake]
+    () => APPROVED_VEHICLE_MAKES.find((m) => m.name.toLowerCase() === effectiveBrand.toLowerCase()),
+    [effectiveBrand]
   );
-
   const availableModels = useMemo(
     () => activeMakeObj?.models || [],
     [activeMakeObj]
   );
-
   const activeModelObj = useMemo(
-    () => availableModels.find((m) => m.name === fitmentModel),
-    [availableModels, fitmentModel]
+    () => availableModels.find((m) => m.name.toLowerCase() === vehicleModel.toLowerCase()),
+    [availableModels, vehicleModel]
   );
-
-  // Auto SKU generator helper
-  const handleAutoGenerateSku = () => {
-    const nextSeq = Math.floor(1000 + Math.random() * 9000);
-    const newSku = generateStandardSku(category, brand, nextSeq);
-    setSku(newSku);
-  };
-
-  // Add fitment record
-  const handleAddFitment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fitmentMake || !fitmentModel) {
-      setFeedback({ type: "error", message: "Make and Model are required to add vehicle compatibility." });
-      return;
-    }
-
-    const yStart = parseInt(fitmentYearStart, 10);
-    if (isNaN(yStart) || yStart < 1980 || yStart > 2035) {
-      setFeedback({ type: "error", message: "Please provide a valid Year Start between 1980 and 2035." });
-      return;
-    }
-
-    const yEnd = fitmentYearEnd ? parseInt(fitmentYearEnd, 10) : null;
-    if (yEnd !== null && (isNaN(yEnd) || yEnd < yStart)) {
-      setFeedback({ type: "error", message: "Year End must be greater than or equal to Year Start." });
-      return;
-    }
-
-    const newFitment: ProductFitmentInput = {
-      make: fitmentMake,
-      model: fitmentModel,
-      variant: fitmentVariant || null,
-      yearStart: yStart,
-      yearEnd: yEnd,
-      fuelType: fitmentFuel || null,
-      transmission: fitmentTransmission || null,
-      notes: fitmentNotes || null,
-      verifiedStatus: fitmentVerified,
-    };
-
-    setFitments((prev) => [...prev, newFitment]);
-    setFitmentModel("");
-    setFitmentVariant("");
-    setFitmentTransmission("");
-    setFitmentNotes("");
-    setFeedback(null);
-  };
-
-  const handleRemoveFitment = (index: number) => {
-    setFitments((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // Discount calculation
-  const sellingNum = parseFloat(priceRupees) || 0;
-  const compareNum = parseFloat(compareAtPriceRupees) || 0;
-  const discountPercent =
-    compareNum > sellingNum && sellingNum > 0
-      ? Math.round(((compareNum - sellingNum) / compareNum) * 100)
-      : null;
 
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
-    if (!condition) {
-      setFeedback({
-        type: "error",
-        message: "Product condition (Brand New or Pre-Owned) is mandatory before saving.",
-      });
+    if (!effectiveBrand) {
+      setFeedback({ type: "error", message: "Please select or enter a Brand." });
       return;
     }
 
     if (!name.trim()) {
-      setFeedback({ type: "error", message: "Product name is required." });
+      setFeedback({ type: "error", message: "Please enter the Product Name." });
       return;
     }
 
-    if (!sku.trim()) {
-      setFeedback({ type: "error", message: "SKU is required." });
+    if (!condition) {
+      setFeedback({ type: "error", message: "Please select Condition (Used or New)." });
+      return;
+    }
+
+    const sellingNum = parseFloat(priceRupees);
+    if (isNaN(sellingNum) || sellingNum <= 0) {
+      setFeedback({ type: "error", message: "Please enter a valid Price (₹)." });
       return;
     }
 
     if (isUploadingImages) {
-      setFeedback({
-        type: "error",
-        message: "Please wait for image uploads to complete before saving.",
-      });
-      return;
-    }
-
-    if (sellingNum <= 0) {
-      setFeedback({ type: "error", message: "Please provide a valid positive price." });
+      setFeedback({ type: "error", message: "Please wait for photos to finish uploading." });
       return;
     }
 
     const priceMinor = Math.round(sellingNum * 100);
-    const compareAtMinor = compareNum > 0 ? Math.round(compareNum * 100) : null;
     const primaryImg = images.find((img) => img.isPrimary)?.url || images[0]?.url || null;
 
+    const effectiveSku =
+      sku.trim() ||
+      initialProduct.sku ||
+      generateStandardSku(category, effectiveBrand, Math.floor(1000 + Math.random() * 9000));
+
+    const yStart = parseInt(vehicleYearStart, 10) || 2021;
+    const yEnd = vehicleYearEnd ? parseInt(vehicleYearEnd, 10) : null;
+
+    const fitmentNotesParts = [
+      partPlacement ? `Position: ${partPlacement}` : null,
+      dimensions.trim() ? `Spec: ${dimensions.trim()}` : null,
+      colour.trim() ? `Colour: ${colour.trim()}` : null,
+      partNumber.trim() ? `Part No: ${partNumber.trim()}` : null,
+    ].filter(Boolean);
+
+    const updatedFitments: ProductFitmentInput[] = vehicleModel.trim()
+      ? [
+          {
+            make: effectiveBrand,
+            model: vehicleModel.trim(),
+            variant: vehicleVariant.trim() || null,
+            yearStart: yStart,
+            yearEnd: yEnd,
+            fuelType: vehicleFuel.trim() || null,
+            transmission: vehicleTransmission.trim() || null,
+            engine: firstFitment?.engine || null,
+            notes: fitmentNotesParts.join(" • ") || parsedSpec.rawNotes || null,
+            verifiedStatus: "verified",
+          },
+        ]
+      : Array.isArray(initialProduct.fitments)
+      ? (initialProduct.fitments as ProductFitmentInput[])
+      : [];
+
+    const effectiveSubcategory = isCustomSubcategory
+      ? customSubcategory.trim().toLowerCase().replace(/\s+/g, "-")
+      : subcategoryId.trim();
+
+    const yearRange = yEnd && yEnd !== yStart ? `${yStart}-${yEnd}` : `${yStart}`;
+    const fitmentHint = `Fits ${effectiveBrand} ${vehicleModel} (${yearRange}) ${vehicleVariant} ${vehicleFuel}`.replace(/\s+/g, " ").trim();
+
     startTransition(async () => {
-      const res = await updateAdminProductAction({
+      const updateFn = mode === "vendor" ? vendorUpdateProductAction : updateAdminProductAction;
+      const res = await updateFn({
         id: initialProduct.id,
         name: name.trim(),
-        sku: sku.trim().toUpperCase(),
+        sku: effectiveSku.toUpperCase(),
         categoryId: category,
-        subcategoryId: subcategoryId || null,
-        brandId: brand,
+        subcategoryId: effectiveSubcategory || null,
+        brandId: effectiveBrand,
         condition,
         origin,
         isOem: origin === "genuine_oem",
         partNumber: partNumber.trim() || null,
-        oemNumber: oemNumber.trim() || null,
-        oemReference: oemNumber.trim() || null,
+        oemNumber: partNumber.trim() || null,
+        oemReference: partNumber.trim() || null,
+        status: "active",
         priceMinor,
-        compareAtPriceMinor: compareAtMinor,
-        stockQuantity: parseInt(stockQuantity, 10) || 0,
-        lowStockThreshold: parseInt(lowStockThreshold, 10) || 3,
+        compareAtPriceMinor: null,
+        stockQuantity: parseInt(stockQuantity, 10) || 1,
+        lowStockThreshold: Math.max(0, parseInt(lowStockThreshold, 10) || 0),
         description: description.trim() || null,
-        fitmentHint: fitmentHint.trim() || null,
-        fitments,
+        fitmentHint: fitmentHint || null,
+        fitments: updatedFitments,
         primaryImageUrl: primaryImg,
         images,
         stagedDeletedStorageKeys,
         conditionGrade: condition === "used" && conditionGrade ? conditionGrade : null,
-        inspectionStatus: condition === "used" && inspectionStatus ? (inspectionStatus as "pending" | "inspected" | "failed") : null,
+        inspectionStatus: condition === "used" ? "inspected" : null,
         conditionNotes: condition === "used" && conditionNotes ? conditionNotes : null,
-        visibleWearOrDefects: condition === "used" && visibleWearOrDefects ? visibleWearOrDefects : null,
-        testedStatus: condition === "used" && testedStatus ? testedStatus : null,
-        warrantyDetails: warrantyDetails.trim() || null,
+        visibleWearOrDefects: null,
+        testedStatus: null,
+        warrantyDetails: null,
+        returnable,
+        returnWindowDays: returnable ? parseInt(returnWindowDays, 10) || 7 : null,
       });
 
       if (res.success) {
         setFeedback({
           type: "success",
-          message:
-            res.error ||
-            `Product "${name}" updated successfully! Existing ${status.toUpperCase()} status was preserved.`,
+          message: `Product "${name}" updated successfully!`,
         });
         setTimeout(() => {
-          router.push("/admin/products");
-        }, 1500);
+          router.push(mode === "vendor" ? "/vendor/products" : "/admin/products");
+        }, 1200);
       } else {
         setFeedback({
           type: "error",
@@ -323,967 +437,781 @@ export function AdminEditProductForm({ initialProduct }: AdminEditProductFormPro
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-gray-900 pb-16">
-      {/* Top Header */}
-      <div className="bg-[#090D18] text-white border-b border-gray-800">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-2">
-            <div className="flex items-center gap-2">
-              <Link
-                href="/admin/products"
-                className="text-xs text-gray-400 hover:text-white flex items-center gap-1"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to Products</span>
-              </Link>
-              <span className="text-gray-600">•</span>
-              <span className="text-xs font-bold text-ember uppercase tracking-wider">
-                Admin Catalogue Console
-              </span>
-            </div>
+    <div className="max-w-3xl mx-auto space-y-5 pb-20">
+      {/* Top Header & Status */}
+      <div className="flex items-center justify-between">
+        <Link
+          href={mode === "vendor" ? "/vendor/products" : "/admin/products"}
+          className="text-xs font-bold text-gray-500 hover:text-gray-900 transition-colors flex items-center gap-1.5"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{mode === "vendor" ? "Back to My Products" : "Back to Products"}</span>
+        </Link>
 
-            {/* Status Indicator & Quick Storefront View */}
-            <div className="flex items-center gap-2">
-              {status === "draft" ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-purple-950/80 text-purple-300 border border-purple-800 shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
-                  <span>Draft (Unpublished)</span>
-                </span>
-              ) : status === "active" ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-950/80 text-emerald-300 border border-emerald-800 shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span>Active (Live)</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-gray-800 text-gray-300 border border-gray-700">
-                  {status}
-                </span>
-              )}
+        <div className="flex items-center gap-2">
+          {status === "active" ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              Live on Storefront
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200">
+              <span className="w-2 h-2 rounded-full bg-purple-600" />
+              Draft (Hidden)
+            </span>
+          )}
 
-              {status === "active" && (
-                <Link
-                  href={`/products/${initialProduct.id}`}
-                  target="_blank"
-                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white/10 text-white hover:bg-white/20 border border-white/10 transition-colors flex items-center gap-1.5"
-                >
-                  <Globe className="w-3.5 h-3.5 text-ember" />
-                  <span>View in Storefront</span>
-                  <ExternalLink className="w-3 h-3 text-gray-400" />
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            Edit Catalogue Product
-          </h1>
-          <p className="text-xs text-gray-400 mt-1">
-            SKU: <span className="font-mono text-gray-300 font-bold">{initialProduct.sku}</span> • ID: <span className="font-mono text-gray-400">{initialProduct.id}</span>
-          </p>
+          {status === "active" && (
+            <Link
+              href={`/products/${initialProduct.id}`}
+              target="_blank"
+              className="text-xs font-bold text-ember hover:underline flex items-center gap-1 ml-2"
+            >
+              <span>View in Store</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          )}
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Quick Status Control Bar */}
-        <div className="mb-6 p-4 rounded-xl bg-white border border-gray-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-gray-100 text-gray-700">
-              <FileText className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-xs font-bold text-gray-900 block">
-                Storefront Visibility
+      {/* Clean White Title Card */}
+      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs">
+        <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+          Edit Product
+        </h1>
+        <p className="text-xs text-gray-500 mt-1">
+          Modify the spare part details, car compatibility, pricing, and photos.
+        </p>
+      </div>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          className={`p-4 rounded-xl border text-xs flex items-center gap-2.5 shadow-2xs ${
+            feedback.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-red-50 border-red-200 text-red-900"
+          }`}
+        >
+          {feedback.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          )}
+          <span className="font-semibold">{feedback.message}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleUpdate} className="space-y-5">
+        {/* ==================================================================== */}
+        {/* SECTION 1: PRODUCT CONDITION                                         */}
+        {/* ==================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-4">
+          <div className="border-b border-gray-100 pb-2.5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
+                1
               </span>
-              <span className="text-[11px] text-gray-500">
-                {status === "active"
-                  ? "This product is LIVE and searchable on the storefront."
-                  : "This product is saved as DRAFT and hidden from the public storefront."}
-              </span>
+              <span>Product Condition</span>
+            </h2>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-800 mb-2">
+              Product Condition
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-lg">
+              <label
+                className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center gap-2.5 ${
+                  condition === "new"
+                    ? "border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500"
+                    : "border-gray-200 hover:border-gray-300 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="productCondition"
+                  value="new"
+                  checked={condition === "new"}
+                  onChange={() => setCondition("new")}
+                  className="text-emerald-600 focus:ring-emerald-500"
+                />
+                <div className="flex items-center gap-1.5">
+                  <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="font-bold text-xs text-gray-900">Brand New</span>
+                </div>
+              </label>
+
+              <label
+                className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center gap-2.5 ${
+                  condition === "used"
+                    ? "border-amber-600 bg-amber-50/50 shadow-xs ring-1 ring-amber-500"
+                    : "border-gray-200 hover:border-gray-300 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="productCondition"
+                  value="used"
+                  checked={condition === "used"}
+                  onChange={() => setCondition("used")}
+                  className="text-amber-600 focus:ring-amber-500"
+                />
+                <div className="flex items-center gap-1.5">
+                  <RefreshCw className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span className="font-bold text-xs text-gray-900">Used / Pre-Owned</span>
+                </div>
+              </label>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {status === "active" ? (
-              <button
-                type="button"
-                onClick={() => handleStatusToggle("draft")}
-                disabled={isPending}
-                className="py-1.5 px-3 text-xs font-bold rounded-lg border border-purple-300 bg-purple-50 text-purple-800 hover:bg-purple-100 transition-colors"
-              >
-                Switch to Draft (Hide)
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleStatusToggle("active")}
-                disabled={isPending}
-                className="py-1.5 px-3 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors"
-              >
-                Publish Live to Storefront
-              </button>
-            )}
-          </div>
+          {/* Optional Pre-Owned Details if Used */}
+          {condition === "used" && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-gray-100">
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  Condition Grade (Optional)
+                </label>
+                <select
+                  value={conditionGrade}
+                  onChange={(e) => setConditionGrade(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  {USED_CONDITION_GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {USED_CONDITION_GRADE_LABELS[g]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  Condition Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Minor scratches, tested 100% operational"
+                  value={conditionNotes}
+                  onChange={(e) => setConditionNotes(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        {feedback && (
-          <div
-            className={`mb-6 p-4 rounded-xl border text-xs flex items-center gap-2.5 ${
-              feedback.type === "success"
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900"
-                : "bg-red-500/10 border-red-500/30 text-red-900"
-            }`}
-          >
-            {feedback.type === "success" ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-        )}
+        {/* =================================================================== */}
+        {/* CARD 2: PRODUCT DETAILS                                             */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-4">
+          <h2 className="text-sm font-bold text-gray-900 border-b border-gray-100 pb-2.5">
+            Product Details
+          </h2>
 
-        <form onSubmit={handleUpdate} className="space-y-6">
-          {/* ==================================================================== */}
-          {/* SECTION B: INDEPENDENT CLASSIFICATION (Origin + Condition)           */}
-          {/* ==================================================================== */}
-          <div className="p-6 rounded-2xl bg-white border border-gray-200/90 shadow-sm space-y-5">
-            <div className="border-b border-gray-100 pb-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
-                  1
-                </span>
-                <span>Product Classification</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-1">
-                Sourcing Origin (Genuine OEM vs Branded Aftermarket) and Condition (Brand New vs Pre-Owned) are strictly independent.
-              </p>
-            </div>
-
-            {/* Sourcing Origin */}
-            <div>
-              <label className="block text-xs font-bold text-gray-800 uppercase tracking-wider mb-2">
-                Sourcing Type / Origin <span className="text-ember">*</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label
-                  className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3 ${
-                    origin === "genuine_oem"
-                      ? "border-blue-600 bg-blue-50/50 shadow-xs ring-1 ring-blue-500"
-                      : "border-gray-200 hover:border-gray-300 bg-white"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="productOrigin"
-                    value="genuine_oem"
-                    checked={origin === "genuine_oem"}
-                    onChange={() => setOrigin("genuine_oem")}
-                    className="mt-1 text-blue-600 focus:ring-blue-500"
-                  />
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                      <span className="font-bold text-xs text-gray-900">
-                        Genuine OEM
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-gray-500 mt-0.5 block">
-                      Original Equipment Manufacturer part (Maruti Suzuki Genuine, Hyundai Mobis, Tata Genuine, etc.).
-                    </span>
-                  </div>
-                </label>
-
-                <label
-                  className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3 ${
-                    origin === "branded_aftermarket"
-                      ? "border-purple-600 bg-purple-50/50 shadow-xs ring-1 ring-purple-500"
-                      : "border-gray-200 hover:border-gray-300 bg-white"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="productOrigin"
-                    value="branded_aftermarket"
-                    checked={origin === "branded_aftermarket"}
-                    onChange={() => setOrigin("branded_aftermarket")}
-                    className="mt-1 text-purple-600 focus:ring-purple-500"
-                  />
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <Wrench className="w-3.5 h-3.5 text-purple-600" />
-                      <span className="font-bold text-xs text-gray-900">
-                        Branded Aftermarket
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-gray-500 mt-0.5 block">
-                      Certified third-party automotive brands (Bosch, Brembo, Valeo, DENSO, Gabriel, etc.).
-                    </span>
-                  </div>
-                </label>
-              </div>
-            </div>
-
-            {/* Condition */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-xs font-bold text-gray-800 uppercase tracking-wider">
-                  Product Condition <span className="text-ember">* Mandatory</span>
-                </label>
-                {!condition && (
-                  <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    Selection Required
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label
-                  className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3 ${
-                    condition === "new"
-                      ? "border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500"
-                      : "border-gray-200 hover:border-gray-300 bg-white"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="productCondition"
-                    value="new"
-                    checked={condition === "new"}
-                    onChange={() => setCondition("new")}
-                    className="mt-1 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="font-bold text-xs text-gray-900">
-                        Brand New
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-gray-500 mt-0.5 block">
-                      Factory sealed in original manufacturer packaging with full warranty.
-                    </span>
-                  </div>
-                </label>
-
-                <label
-                  className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3 ${
-                    condition === "used"
-                      ? "border-amber-600 bg-amber-50/50 shadow-xs ring-1 ring-amber-500"
-                      : "border-gray-200 hover:border-gray-300 bg-white"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="productCondition"
-                    value="used"
-                    checked={condition === "used"}
-                    onChange={() => setCondition("used")}
-                    className="mt-1 text-amber-600 focus:ring-amber-500"
-                  />
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
-                      <span className="font-bold text-xs text-gray-900">
-                        Pre-Owned / Used
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-gray-500 mt-0.5 block">
-                      Multi-point inspected automotive part. Requires condition grade and inspection status.
-                    </span>
-                  </div>
-                </label>
-              </div>
-            </div>
-
-            {/* Sub-block for Pre-Owned specifics */}
-            {condition === "used" && (
-              <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-300 space-y-4">
-                <div className="flex items-center justify-between border-b border-amber-200 pb-2">
-                  <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
-                    Pre-Owned Quality &amp; Inspection Assessment
-                  </span>
-                  <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
-                    Required for Used Parts
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Condition Grade
-                    </label>
-                    <select
-                      value={conditionGrade}
-                      onChange={(e) => setConditionGrade(e.target.value)}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    >
-                      <option value="">Select Condition Grade</option>
-                      {USED_CONDITION_GRADES.map((g) => (
-                        <option key={g} value={g}>
-                          {USED_CONDITION_GRADE_LABELS[g]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Multi-Point Inspection Status
-                    </label>
-                    <select
-                      value={inspectionStatus}
-                      onChange={(e) => setInspectionStatus(e.target.value as "pending" | "inspected" | "failed" | "")}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    >
-                      <option value="">Select Inspection Status</option>
-                      {INSPECTION_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {INSPECTION_STATUS_LABELS[s]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Testing / Operational Status
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Bench tested with 12V actuator verified"
-                      value={testedStatus}
-                      onChange={(e) => setTestedStatus(e.target.value)}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Warranty &amp; Return Terms
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 15-day replacement warranty"
-                      value={warrantyDetails}
-                      onChange={(e) => setWarrantyDetails(e.target.value)}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Visible Wear or Cosmetic Disclosures
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="e.g. Minor surface scratches on casing; no mechanical wear or fluid leaks."
-                      value={visibleWearOrDefects}
-                      onChange={(e) => setVisibleWearOrDefects(e.target.value)}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                      Condition Assessment Notes
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="Internal technician notes on intake inspection..."
-                      value={conditionNotes}
-                      onChange={(e) => setConditionNotes(e.target.value)}
-                      className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* ==================================================================== */}
-          {/* SECTION A: BASIC PRODUCT DETAILS                                     */}
-          {/* ==================================================================== */}
-          <div className="p-6 rounded-2xl bg-white border border-gray-200/90 shadow-sm space-y-4">
-            <div className="border-b border-gray-100 pb-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
-                  2
-                </span>
-                <span>Basic Product Information</span>
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Product Name <span className="text-ember">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Bosch Front Brake Disc Rotor Set (Pair)"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-
-              {/* Category (12 approved) */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Category (12 Approved Categories) <span className="text-ember">*</span>
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => {
-                    const newCatSlug = e.target.value;
-                    setCategory(newCatSlug);
-                    const catObj = APPROVED_CATEGORIES.find((c) => c.slug === newCatSlug);
-                    setSubcategoryId(catObj?.subcategories[0]?.slug || "");
-                  }}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                >
-                  {APPROVED_CATEGORIES.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name} ({c.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Subcategory (Dependent dropdown) */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Subcategory <span className="text-ember">*</span>
-                </label>
-                <select
-                  value={subcategoryId}
-                  onChange={(e) => setSubcategoryId(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                >
-                  {availableSubcategories.map((sub) => (
-                    <option key={sub.slug} value={sub.slug}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Brand */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Brand (Master Brand Roster) <span className="text-ember">*</span>
-                </label>
-                <select
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                >
-                  {APPROVED_BRANDS.map((b) => (
-                    <option key={b.id} value={b.name}>
-                      {b.name} ({b.code}) — {b.isOem ? "OEM" : "Aftermarket"}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* SKU */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-gray-700">
-                    SKU (Standard Format: CATEGORY-BRAND-SEQ) <span className="text-ember">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAutoGenerateSku}
-                    className="text-[10px] font-bold text-ember hover:underline flex items-center gap-1"
-                  >
-                    <RefreshCw className="w-2.5 h-2.5" />
-                    <span>Regenerate Standard SKU</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. BRK-BOS-0001"
-                  value={sku}
-                  onChange={(e) => setSku(e.target.value.toUpperCase())}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-
-              {/* Part Number */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Manufacturer Part Number (MPN)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 0 986 AB0 123"
-                  value={partNumber}
-                  onChange={(e) => setPartNumber(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-
-              {/* OEM Reference Number */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  OEM Reference Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 55311-M68P00"
-                  value={oemNumber}
-                  onChange={(e) => setOemNumber(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Quick Fitment Scope Summary Hint
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Maruti Suzuki Swift (2018-2023), Baleno, Dzire 1.2L Petrol"
-                  value={fitmentHint}
-                  onChange={(e) => setFitmentHint(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Product Description
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Comprehensive description of the component, technical specifications, and fitment notes..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ==================================================================== */}
-          {/* SECTION C: VEHICLE COMPATIBILITY (FITMENT MATRIX)                    */}
-          {/* ==================================================================== */}
-          <div className="p-6 rounded-2xl bg-white border border-gray-200/90 shadow-sm space-y-4">
-            <div className="border-b border-gray-100 pb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
-                    3
-                  </span>
-                  <span>Vehicle Compatibility (Indian Passenger Cars)</span>
-                </h2>
-                <p className="text-xs text-gray-500 mt-1">
-                  Manage verified vehicle fitments for this part.
-                </p>
-              </div>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
-                {fitments.length} Fitment{fitments.length === 1 ? "" : "s"} Added
-              </span>
-            </div>
-
-            {/* List of currently added fitments */}
-            {fitments.length > 0 ? (
-              <div className="overflow-x-auto rounded-xl border border-gray-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-gray-50 text-gray-700 border-b border-gray-200">
-                    <tr>
-                      <th className="py-2.5 px-3 font-semibold">Make &amp; Model</th>
-                      <th className="py-2.5 px-3 font-semibold">Variant</th>
-                      <th className="py-2.5 px-3 font-semibold">Years</th>
-                      <th className="py-2.5 px-3 font-semibold">Fuel / Engine</th>
-                      <th className="py-2.5 px-3 font-semibold">Status</th>
-                      <th className="py-2.5 px-3 text-right font-semibold">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {fitments.map((fit, idx) => (
-                      <tr key={idx} className="hover:bg-gray-50/60">
-                        <td className="py-2.5 px-3 font-bold text-gray-900">
-                          {fit.make} {fit.model}
-                        </td>
-                        <td className="py-2.5 px-3 text-gray-600">
-                          {fit.variant || "All Variants"}
-                        </td>
-                        <td className="py-2.5 px-3 text-gray-600 font-mono">
-                          {fit.yearStart} – {fit.yearEnd || "Present"}
-                        </td>
-                        <td className="py-2.5 px-3 text-gray-600">
-                          {fit.fuelType || "Any"} {fit.engine ? `(${fit.engine})` : ""}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                              fit.verifiedStatus === "verified"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : fit.verifiedStatus === "oem_cross_ref"
-                                ? "bg-blue-100 text-blue-800"
-                                : "bg-gray-100 text-gray-700"
-                            }`}
-                          >
-                            {fit.verifiedStatus === "verified"
-                              ? "Verified"
-                              : fit.verifiedStatus === "oem_cross_ref"
-                              ? "OEM Cross-Ref"
-                              : "Unverified"}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFitment(idx)}
-                            className="text-gray-400 hover:text-red-600 transition-colors p-1"
-                            title="Remove fitment"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="p-4 rounded-xl border border-dashed border-gray-300 text-center text-xs text-gray-500">
-                No specific vehicle compatibility entries added yet. Use the form below to add fitment records.
-              </div>
-            )}
-
-            {/* Sub-form to add fitment */}
-            <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/80 space-y-3">
-              <span className="text-xs font-bold text-gray-800 block">
-                Add Vehicle Fitment Record
-              </span>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* Make */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Vehicle Make
-                  </label>
-                  <select
-                    value={fitmentMake}
-                    onChange={(e) => {
-                      setFitmentMake(e.target.value);
-                      setFitmentModel("");
-                      setFitmentVariant("");
-                    }}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  >
-                    <option value="">Select Make</option>
-                    {APPROVED_VEHICLE_MAKES.map((m) => (
-                      <option key={m.slug} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Model */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Vehicle Model
-                  </label>
-                  <select
-                    value={fitmentModel}
-                    onChange={(e) => {
-                      setFitmentModel(e.target.value);
-                      setFitmentVariant("");
-                    }}
-                    disabled={!fitmentMake}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember disabled:bg-gray-100"
-                  >
-                    <option value="">Select Model</option>
-                    {availableModels.map((mod) => (
-                      <option key={mod.slug} value={mod.name}>
-                        {mod.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Variant */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Variant (Optional)
-                  </label>
-                  <select
-                    value={fitmentVariant}
-                    onChange={(e) => setFitmentVariant(e.target.value)}
-                    disabled={!fitmentModel}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember disabled:bg-gray-100"
-                  >
-                    <option value="">All Variants</option>
-                    {activeModelObj?.variants.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Year Start */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Year From
-                  </label>
-                  <input
-                    type="number"
-                    min="1980"
-                    max="2035"
-                    placeholder="2015"
-                    value={fitmentYearStart}
-                    onChange={(e) => setFitmentYearStart(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  />
-                </div>
-
-                {/* Year End */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Year To (Leave blank if present)
-                  </label>
-                  <input
-                    type="number"
-                    min="1980"
-                    max="2035"
-                    placeholder="e.g. 2023"
-                    value={fitmentYearEnd}
-                    onChange={(e) => setFitmentYearEnd(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  />
-                </div>
-
-                {/* Fuel Type */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Fuel Type
-                  </label>
-                  <select
-                    value={fitmentFuel}
-                    onChange={(e) => setFitmentFuel(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  >
-                    <option value="">Any Fuel Type</option>
-                    <option value="Petrol">Petrol</option>
-                    <option value="Diesel">Diesel</option>
-                    <option value="CNG">CNG</option>
-                    <option value="Electric">Electric</option>
-                  </select>
-                </div>
-
-                {/* Transmission */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Transmission
-                  </label>
-                  <select
-                    value={fitmentTransmission}
-                    onChange={(e) => setFitmentTransmission(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  >
-                    <option value="">Any Transmission</option>
-                    <option value="Manual">Manual</option>
-                    <option value="Automatic">Automatic</option>
-                    <option value="AMT">AMT</option>
-                    <option value="CVT">CVT</option>
-                    <option value="DCT">DCT</option>
-                  </select>
-                </div>
-
-                {/* Verified Status */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Fitment Verification Status
-                  </label>
-                  <select
-                    value={fitmentVerified}
-                    onChange={(e) => setFitmentVerified(e.target.value as "verified" | "unverified" | "oem_cross_ref")}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  >
-                    <option value="verified">Verified Fitment (Tested / Guaranteed)</option>
-                    <option value="oem_cross_ref">OEM Cross-Reference</option>
-                    <option value="unverified">Unverified (Community Submitted)</option>
-                  </select>
-                </div>
-
-                {/* Fitment Notes */}
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
-                    Specific Fitment Notes
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Fits manual transmission models only; disc diameter 256mm"
-                    value={fitmentNotes}
-                    onChange={(e) => setFitmentNotes(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={handleAddFitment}
-                  className="btn-secondary py-1.5 px-3 text-xs font-bold rounded-lg flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Compatibility Record</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* ==================================================================== */}
-          {/* SECTION D: PRICING & INVENTORY STOCK                                 */}
-          {/* ==================================================================== */}
-          <div className="p-6 rounded-2xl bg-white border border-gray-200/90 shadow-sm space-y-4">
-            <div className="border-b border-gray-100 pb-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
-                  4
-                </span>
-                <span>Pricing, GST &amp; Inventory Management</span>
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Selling Price (₹) <span className="text-ember">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="1"
-                  required
-                  placeholder="e.g. 3450"
-                  value={priceRupees}
-                  onChange={(e) => setPriceRupees(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-                <span className="text-[10px] text-gray-500 mt-1 block">Inclusive of GST</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Original MRP / Compare Price (₹)
-                </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="1"
-                  placeholder="e.g. 4200 (optional)"
-                  value={compareAtPriceRupees}
-                  onChange={(e) => setCompareAtPriceRupees(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-                {discountPercent !== null && discountPercent > 0 && (
-                  <span className="text-[10px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                    <Percent className="w-3 h-3" />
-                    <span>Calculates {discountPercent}% Customer Savings</span>
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Available Stock Quantity
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={stockQuantity}
-                  onChange={(e) => setStockQuantity(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-                <span className="text-[10px] text-gray-500 mt-1 block">Units currently on hand</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Low Stock Threshold Alert
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={lowStockThreshold}
-                  onChange={(e) => setLowStockThreshold(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-ember"
-                />
-                <span className="text-[10px] text-gray-500 mt-1 block">Alert admin when stock falls below</span>
-              </div>
-            </div>
-          </div>
-
-          {/* ==================================================================== */}
-          {/* SECTION E: PRODUCT IMAGES & MEDIA (Cloudinary)                      */}
-          {/* ==================================================================== */}
-          <div className="p-6 rounded-2xl bg-white border border-gray-200/90 shadow-sm space-y-4">
-            <div className="border-b border-gray-100 pb-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
-                  5
-                </span>
-                <span>Component Photography &amp; Media</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-1">
-                Upload up to 8 crisp images. The primary image is shown on cards and search results.
-              </p>
-            </div>
-
-            <AdminProductImageUploader
-              images={images}
-              onChange={setImages}
-              onUploadingChange={setIsUploadingImages}
-              disabled={isPending}
-              onStagedDeletionsChange={(keys: string[]) => {
-                setStagedDeletedStorageKeys(keys);
-              }}
+          {/* Product Name */}
+          <div>
+            <label className="block text-xs font-bold text-gray-800 mb-1.5">
+              Product Name / Title
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Maruti Suzuki Swift 2021 ZXi+ Genuine Used Alloy Wheels"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 text-xs text-gray-900 font-medium focus:outline-none focus:border-ember focus:ring-1 focus:ring-ember placeholder:text-gray-400"
             />
           </div>
 
-          {/* ==================================================================== */}
-          {/* SECTION F: PUBLISHING CONTROLS & ACTIONS                             */}
-          {/* ==================================================================== */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-4 border-t border-gray-200">
-            <Link
-              href="/admin/products"
-              className="btn-secondary py-2.5 px-4 text-xs font-bold rounded-xl text-center"
-            >
-              Cancel
-            </Link>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
+            {/* Brand */}
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Brand
+              </label>
 
-            <button
-              type="submit"
-              disabled={isPending || isUploadingImages}
-              className="btn-primary py-2.5 px-6 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-ember/20 disabled:opacity-50"
-            >
-              {isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isUploadingImages ? (
-                <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+              {isCustomBrand ? (
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Maruti Suzuki"
+                    value={customBrand}
+                    onChange={(e) => setCustomBrand(e.target.value)}
+                    className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomBrand(false)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-ember hover:underline cursor-pointer"
+                  >
+                    Select list
+                  </button>
+                </div>
               ) : (
-                <Save className="w-4 h-4" />
+                <select
+                  value={brand}
+                  onChange={(e) => {
+                    if (e.target.value === "__custom__") {
+                      setIsCustomBrand(true);
+                    } else {
+                      setBrand(e.target.value);
+                    }
+                  }}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  {brands && brands.length > 0 ? (
+                    <>
+                      {brand &&
+                        !brands.some((b) => b.name.toLowerCase() === brand.toLowerCase()) && (
+                          <option value={brand}>{brand} (Current)</option>
+                        )}
+                      {brands.map((b) => (
+                        <option key={b.slug} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      {brand &&
+                        !APPROVED_VEHICLE_MAKES.some((m) => m.name.toLowerCase() === brand.toLowerCase()) &&
+                        !APPROVED_BRANDS.some((b) => b.name.toLowerCase() === brand.toLowerCase()) && (
+                          <option value={brand}>{brand} (Current)</option>
+                        )}
+                      <optgroup label="Vehicle Manufacturers">
+                        {APPROVED_VEHICLE_MAKES.map((m) => (
+                          <option key={m.slug} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Component Brands">
+                        {APPROVED_BRANDS.map((b) => (
+                          <option key={b.slug} value={b.name}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  )}
+                  <option value="__custom__">+ Enter Custom Brand...</option>
+                </select>
               )}
-              <span>
-                {isUploadingImages
-                  ? "Uploading Images..."
-                  : isPending
-                  ? "Saving Changes..."
-                  : "Save Changes"}
-              </span>
-            </button>
+            </div>
+
+            {/* Category */}
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember capitalize"
+              >
+                {categoryOptions.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Subcategory */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-gray-800">
+                  Subcategory
+                </label>
+                {isCustomSubcategory && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomSubcategory(false)}
+                    className="text-[11px] font-bold text-ember hover:underline cursor-pointer"
+                  >
+                    Select list
+                  </button>
+                )}
+              </div>
+
+              {isCustomSubcategory ? (
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Alloy Wheels or custom type"
+                  value={customSubcategory}
+                  onChange={(e) => setCustomSubcategory(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              ) : (
+                <select
+                  value={subcategoryId}
+                  onChange={(e) => {
+                    if (e.target.value === "__custom__") {
+                      setIsCustomSubcategory(true);
+                    } else {
+                      setSubcategoryId(e.target.value);
+                    }
+                  }}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  {subcategoryId && !availableSubcategories.some((s) => s.slug === subcategoryId) && (
+                    <option value={subcategoryId}>
+                      {subcategoryId.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} (Current)
+                    </option>
+                  )}
+                  {availableSubcategories.length === 0 ? (
+                    <option value="">No subcategories (Direct Category)</option>
+                  ) : (
+                    <>
+                      <option value="">Select Subcategory...</option>
+                      {availableSubcategories.map((sub) => (
+                        <option key={sub.slug} value={sub.slug}>
+                          {sub.name}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                  <option value="__custom__">+ Enter Custom Subcategory...</option>
+                </select>
+              )}
+            </div>
           </div>
-        </form>
-      </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* CARD 3: VEHICLE COMPATIBILITY & FULL CAR SPECIFICATIONS             */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-5">
+          <div className="border-b border-gray-100 pb-2.5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-gray-900 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-ember/10 text-ember flex items-center justify-center text-xs font-black">
+                3
+              </span>
+              <span>Vehicle Compatibility &amp; Full Car Specifications</span>
+            </h2>
+          </div>
+
+          {/* Sub-section 1: Car Model & Years */}
+          <div className="space-y-3">
+            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
+              1. Car Model &amp; Year
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Model */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Car Model
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Swift, Baleno, Creta, City (Optional)"
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  list="vehicle-models-list-edit"
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+                <datalist id="vehicle-models-list-edit">
+                  {availableModels.map((m) => (
+                    <option key={m.slug} value={m.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              {/* Variant */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Variant / Trim
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. ZXi+, All Variants, SX, V"
+                  value={vehicleVariant}
+                  onChange={(e) => setVehicleVariant(e.target.value)}
+                  list="vehicle-variants-list-edit"
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+                <datalist id="vehicle-variants-list-edit">
+                  <option value="All Variants" />
+                  {activeModelObj?.variants.map((v) => (
+                    <option key={v} value={v} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Year From */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Model Year (From)
+                </label>
+                <input
+                  type="number"
+                  min="1980"
+                  max="2035"
+                  placeholder="e.g. 2018 (Optional)"
+                  value={vehicleYearStart}
+                  onChange={(e) => setVehicleYearStart(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+
+              {/* Year To */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Model Year (To) (Optional)
+                </label>
+                <input
+                  type="number"
+                  min="1980"
+                  max="2035"
+                  placeholder="e.g. 2024 (leave blank if present)"
+                  value={vehicleYearEnd}
+                  onChange={(e) => setVehicleYearEnd(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Sub-section 2: Drivetrain Specifications */}
+          <div className="space-y-3 pt-2 border-t border-gray-100">
+            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
+              2. Drivetrain Spec
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Fuel Type */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Fuel Type
+                </label>
+                <select
+                  value={vehicleFuel}
+                  onChange={(e) => setVehicleFuel(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  <option value="">Any Fuel Type</option>
+                  <option value="Petrol">Petrol</option>
+                  <option value="Diesel">Diesel</option>
+                  <option value="CNG">CNG</option>
+                  <option value="Electric">Electric (EV)</option>
+                  <option value="Hybrid">Hybrid</option>
+                </select>
+              </div>
+
+              {/* Transmission */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Transmission
+                </label>
+                <select
+                  value={vehicleTransmission}
+                  onChange={(e) => setVehicleTransmission(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  <option value="">Any Transmission</option>
+                  <option value="Manual">Manual</option>
+                  <option value="Automatic">Automatic (AT)</option>
+                  <option value="AMT">AMT</option>
+                  <option value="CVT">CVT</option>
+                  <option value="DCT / DSG">DCT / DSG</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Sub-section 3: Part Fitting Position & Specifications */}
+          <div className="space-y-3 pt-2 border-t border-gray-100">
+            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
+              3. Fitting Position &amp; Part Dimensions
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Position / Side */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Fitting Position / Placement
+                </label>
+                <select
+                  value={partPlacement}
+                  onChange={(e) => setPartPlacement(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                >
+                  <option value="">Universal / Any Position</option>
+                  <option value="Front">Front</option>
+                  <option value="Rear">Rear</option>
+                  <option value="Front Left (Passenger/Co-Driver)">Front Left</option>
+                  <option value="Front Right (Driver Side)">Front Right</option>
+                  <option value="Rear Left">Rear Left</option>
+                  <option value="Rear Right">Rear Right</option>
+                  <option value="Front Pair (Set of 2)">Front Pair (Set of 2)</option>
+                  <option value="Rear Pair (Set of 2)">Rear Pair (Set of 2)</option>
+                  <option value="Full Set (Set of 4)">Full Set (Set of 4)</option>
+                  <option value="Engine Bay">Engine Bay</option>
+                  <option value="Underbody / Exhaust">Underbody / Exhaust</option>
+                  <option value="Interior / Cabin">Interior / Cabin</option>
+                </select>
+              </div>
+
+              {/* Part OEM Number */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  OEM / Part Number (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 43210-M79M00"
+                  value={partNumber}
+                  onChange={(e) => setPartNumber(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Dimensions / Technical Spec */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Technical Spec / Dimensions (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 15 Inch, 256mm disc, 4 Holes PCD 100"
+                  value={dimensions}
+                  onChange={(e) => setDimensions(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+
+              {/* Colour / Finish */}
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Colour / Finish (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Silver, Gloss Black, Chrome"
+                  value={colour}
+                  onChange={(e) => setColour(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* CARD 4: PRICING & INVENTORY                                         */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-4">
+          <h2 className="text-sm font-bold text-gray-900 border-b border-gray-100 pb-2.5">
+            Pricing &amp; Inventory
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
+            {/* Price */}
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Selling Price (₹)
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xs">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  required
+                  placeholder="18000"
+                  value={priceRupees}
+                  onChange={(e) => setPriceRupees(e.target.value)}
+                  className="w-full bg-white border border-gray-300 rounded-xl pl-8 pr-3.5 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-ember"
+                />
+              </div>
+            </div>
+
+            {/* Stock */}
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Available Stock Quantity
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={stockQuantity}
+                onChange={(e) => setStockQuantity(e.target.value)}
+                className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-ember"
+              />
+            </div>
+
+            {/* Low Stock Alert Threshold */}
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Stock Alert At (Qty)
+              </label>
+              <input
+                type="number"
+                min="0"
+                placeholder="2"
+                value={lowStockThreshold}
+                onChange={(e) => setLowStockThreshold(e.target.value)}
+                className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-ember"
+              />
+              <p className="text-[10px] text-gray-400 mt-1">
+                Dashboard alerts when stock &le; this number
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* CARD 5: RETURN POLICY                                               */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-4">
+          <div className="border-b border-gray-100 pb-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-gray-900">
+                Return Policy
+              </h2>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Set whether this part can be returned and within how many days of delivery.
+              </p>
+            </div>
+            <span
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                returnable && (parseInt(returnWindowDays, 10) || 0) > 0
+                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                  : "bg-gray-100 text-gray-700 border-gray-200"
+              }`}
+            >
+              {returnable && (parseInt(returnWindowDays, 10) || 0) > 0
+                ? `${parseInt(returnWindowDays, 10)}-Day Returnable`
+                : "Non-Returnable"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Return Option
+              </label>
+              <select
+                value={returnable ? "returnable" : "non_returnable"}
+                onChange={(e) => {
+                  const isRet = e.target.value === "returnable";
+                  setReturnable(isRet);
+                  if (isRet && (!returnWindowDays || parseInt(returnWindowDays, 10) <= 0)) {
+                    setReturnWindowDays("7");
+                  }
+                }}
+                className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-ember"
+              >
+                <option value="returnable">Yes — Returnable</option>
+                <option value="non_returnable">No — Non-Returnable</option>
+              </select>
+            </div>
+
+            {returnable && (
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1">
+                  Return Window (Days)
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="1"
+                    max="90"
+                    required={returnable}
+                    placeholder="7"
+                    value={returnWindowDays}
+                    onChange={(e) => setReturnWindowDays(e.target.value)}
+                    className="w-full bg-white border border-gray-300 rounded-xl pl-3.5 pr-14 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-ember"
+                  />
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-gray-400">
+                    Days
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* CARD 5: DESCRIPTION                                                 */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-3">
+          <label className="block text-xs font-bold text-gray-800">
+            Description / Notes
+          </label>
+          <textarea
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Mention part condition, vehicle compatibility notes, included fittings/accessories, or warranty details..."
+            className="w-full bg-white border border-gray-300 rounded-xl p-3 text-xs text-gray-900 font-medium focus:outline-none focus:border-ember leading-relaxed placeholder:text-gray-400"
+          />
+        </div>
+
+        {/* =================================================================== */}
+        {/* CARD 6: PHOTOS                                                      */}
+        {/* =================================================================== */}
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200/90 shadow-2xs space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-gray-900">
+              Photos &amp; Images
+            </h2>
+            <p className="text-[11px] text-gray-500">
+              Upload photos of the spare part.
+            </p>
+          </div>
+
+          <AdminProductImageUploader
+            images={images}
+            onChange={setImages}
+            onUploadingChange={setIsUploadingImages}
+            disabled={isPending}
+            onStagedDeletionsChange={(keys: string[]) => {
+              setStagedDeletedStorageKeys(keys);
+            }}
+          />
+        </div>
+
+        {/* =================================================================== */}
+        {/* BOTTOM ACTION BAR                                                   */}
+        {/* =================================================================== */}
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs flex items-center justify-between sm:justify-end gap-3">
+          <Link
+            href="/admin/products"
+            className="px-5 py-2.5 text-xs font-bold rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors text-center cursor-pointer shadow-2xs"
+          >
+            Cancel
+          </Link>
+
+          <button
+            type="submit"
+            disabled={isPending || isUploadingImages}
+            className="btn-primary px-7 py-2.5 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs disabled:opacity-50 cursor-pointer"
+          >
+            {isPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isUploadingImages ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4 stroke-[2.5]" />
+            )}
+            <span>
+              {isUploadingImages
+                ? "Uploading..."
+                : isPending
+                ? "Saving Changes..."
+                : "Save Changes"}
+            </span>
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

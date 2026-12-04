@@ -135,11 +135,53 @@ export async function getStorefrontBrands(): Promise<StorefrontBrandDTO[]> {
         .where(eq(brands.status, "active"))
         .orderBy(asc(brands.name));
 
-      const result: StorefrontBrandDTO[] = rows.map((b) => ({
+      const dbList: StorefrontBrandDTO[] = rows.map((b) => ({
         name: b.name,
         queryParam: b.name,
         logoUrl: b.logoUrl ?? null,
       }));
+
+      let merged: StorefrontBrandDTO[] = dbList;
+
+      // Mirror Admin Brands: include active master brands not yet overridden in DB
+      if (rows.length > 0 || isExplicitDevOrTest()) {
+        const existingSlugs = new Set(rows.map((r) => r.slug.toLowerCase()));
+        const existingNames = new Set(rows.map((r) => r.name.toLowerCase()));
+        const masterExtras: StorefrontBrandDTO[] = getInMemoryBrands()
+          .filter(
+            (m) =>
+              !existingSlugs.has(m.slug.toLowerCase()) &&
+              !existingNames.has(m.name.toLowerCase())
+          )
+          .map((m) => ({
+            name: m.name,
+            queryParam: m.name,
+            logoUrl: m.logoUrl ?? null,
+          }));
+        merged = [...dbList, ...masterExtras];
+      }
+
+      // Filter out brands explicitly deleted by Admin in siteSettings
+      try {
+        const deletedSetting = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_brand_slugs"))
+          .limit(1);
+        if (Array.isArray(deletedSetting[0]?.value)) {
+          const delSet = new Set(
+            (deletedSetting[0].value as string[]).map((s) => s.toLowerCase())
+          );
+          merged = merged.filter((b) => {
+            const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+            return !delSet.has(slug) && !delSet.has(b.name.toLowerCase());
+          });
+        }
+      } catch {
+        // non-fatal (e.g. mocked DBs in unit tests)
+      }
+
+      const result = merged.sort((a, b) => a.name.localeCompare(b.name));
 
       if (isCacheEnabled()) {
         brandsCache = { data: result, timestamp: Date.now() };

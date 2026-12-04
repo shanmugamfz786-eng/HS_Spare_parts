@@ -73,27 +73,7 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
                 <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm">
                   NEW
                 </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-gray-700/60 text-gray-300 border border-gray-600 shadow-sm">
-                  UNCLASSIFIED
-                </span>
-              )}
-
-              {product.origin === "genuine_oem" ? (
-                <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-sm">
-                  GENUINE OEM
-                </span>
-              ) : product.origin === "branded_aftermarket" ? (
-                <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm">
-                  AFTERMARKET
-                </span>
               ) : null}
-
-              {product.isDemo && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-200 border border-blue-500/30">
-                  Demo
-                </span>
-              )}
             </div>
 
             {savingsPercent && (
@@ -114,10 +94,6 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
               className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 drop-shadow-md"
             />
           </div>
-
-          <span className="text-[10px] font-mono text-gray-400 tracking-wider">
-            SKU: {product.sku}
-          </span>
         </div>
 
         {/* Content Body */}

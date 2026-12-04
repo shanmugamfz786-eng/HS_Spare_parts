@@ -1,11 +1,21 @@
 import "server-only";
-import { eq, desc, and, ne, asc, ilike, or } from "drizzle-orm";
+import { eq, desc, and, ne, asc, ilike, or, isNull, isNotNull, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { products, brands, categories, productImages, inventory } from "@/lib/db/schema/catalogue";
 import { siteSettings } from "@/lib/db/schema/admin";
 import { getCurrentUser, getCurrentAdminUser, type SafeUser } from "@/features/auth/service";
 import { resolveCanonicalCategorySlug } from "@/lib/constants/approved-catalogue";
-import { NAVBAR_CATEGORIES, registerCustomSubcategory } from "@/lib/constants/navigation";
+import {
+  NAVBAR_CATEGORIES,
+  registerCustomSubcategory,
+  registerCustomCategory,
+  unregisterCategory,
+  isCategoryDeleted,
+  syncDeletedCategories,
+  unregisterCustomSubcategory,
+  isSubcategoryDeleted,
+  syncDeletedSubcategories,
+} from "@/lib/constants/navigation";
 import {
   ROLES,
   PERMISSIONS,
@@ -21,7 +31,7 @@ import {
   addInMemoryCreatedProduct,
   updateInMemoryProduct,
 } from "@/server/catalogue/demo-state";
-import { parseProductCondition } from "@/server/catalogue/catalogue-service";
+import { parseProductCondition, invalidateCatalogueCache } from "@/server/catalogue/catalogue-service";
 import {
   isValidProductAssetPublicId,
   isValidCategoryAssetPublicId,
@@ -79,7 +89,7 @@ export interface AdminCacheEntry<T> {
   timestamp: number;
 }
 
-const ADMIN_CACHE_TTL_MS = 600_000; // 10 minutes in-memory cache for instant admin navigation
+const ADMIN_CACHE_TTL_MS = 1_000; // 1 second in-memory cache to deduplicate concurrent requests without showing stale data
 const adminMemoryCache = new Map<string, AdminCacheEntry<unknown>>();
 
 export function getFromAdminCache<T>(key: string): T | null {
@@ -97,6 +107,11 @@ export function setAdminCache<T>(key: string, data: T): void {
 }
 
 export function invalidateAdminCache(pattern?: string): void {
+  try {
+    invalidateCatalogueCache();
+  } catch {
+    // Non-blocking in isolated unit tests
+  }
   if (!pattern) {
     adminMemoryCache.clear();
     return;
@@ -159,6 +174,7 @@ export interface AdminProductListItem {
   condition: ProductCondition;
   conditionNotes?: string | null;
   status: string;
+  stockQuantity: number;
   isDemo?: boolean;
 }
 
@@ -181,45 +197,71 @@ export async function getAdminProducts(
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (db) {
-      const rows = await db
-        .select({
-          id: products.id,
-          sku: products.sku,
-          name: products.name,
-          priceMinor: products.priceMinor,
-          status: products.status,
-          attributes: products.attributes,
-          brandName: brands.name,
-          categoryName: categories.name,
-          categorySlug: categories.slug,
-        })
-        .from(products)
-        .leftJoin(brands, eq(products.brandId, brands.id))
-        .leftJoin(categories, eq(products.categoryId, categories.id))
-        .orderBy(desc(products.createdAt))
-        .limit(100);
+      try {
+        const rows = await db
+          .select({
+            id: products.id,
+            sku: products.sku,
+            name: products.name,
+            priceMinor: products.priceMinor,
+            status: products.status,
+            attributes: products.attributes,
+            brandName: brands.name,
+            categoryName: categories.name,
+            categorySlug: categories.slug,
+          })
+          .from(products)
+          .leftJoin(brands, eq(products.brandId, brands.id))
+          .leftJoin(categories, eq(products.categoryId, categories.id))
+          .orderBy(desc(products.createdAt))
+          .limit(100);
 
-      if (rows.length > 0 || !isExplicitDevOrTest()) {
-        result = rows.map((r) => {
-          const attrs = (r.attributes || {}) as Record<string, unknown>;
-          return {
-            id: r.id,
-            sku: r.sku,
-            name: r.name,
-            brandName: r.brandName ?? "Generic",
-            categoryName: r.categoryName ?? "General",
-            categorySlug: r.categorySlug ?? undefined,
-            subcategoryId: (attrs.subcategoryId as string) || undefined,
-            fitmentHint: (attrs.fitmentHint as string) || undefined,
-            priceMinor: r.priceMinor,
-            condition: parseProductCondition(attrs.condition),
-            conditionNotes: (attrs.conditionNotes as string) || null,
-            status: r.status,
-            isDemo: false,
-          };
-        });
-        if (!userOverride) setAdminCache(cacheKey, result);
-        return result;
+        if (rows.length > 0 || !isExplicitDevOrTest()) {
+          const productIds = rows.map((r) => r.id);
+          const stockMap = new Map<string, number>();
+          if (productIds.length > 0) {
+            try {
+              const invRows = await db
+                .select({
+                  productId: inventory.productId,
+                  quantityOnHand: inventory.quantityOnHand,
+                  quantityReserved: inventory.quantityReserved,
+                })
+                .from(inventory)
+                .where(inArray(inventory.productId, productIds));
+              for (const inv of invRows) {
+                const avail = Math.max(0, (inv.quantityOnHand ?? 0) - (inv.quantityReserved ?? 0));
+                stockMap.set(inv.productId, (stockMap.get(inv.productId) ?? 0) + avail);
+              }
+            } catch {
+              // Fallback gracefully if inventory lookup fails
+            }
+          }
+
+          result = rows.map((r) => {
+            const attrs = (r.attributes || {}) as Record<string, unknown>;
+            return {
+              id: r.id,
+              sku: r.sku,
+              name: r.name,
+              brandName: r.brandName ?? "Generic",
+              categoryName: r.categoryName ?? "General",
+              categorySlug: r.categorySlug ?? undefined,
+              subcategoryId: (attrs.subcategoryId as string) || undefined,
+              fitmentHint: (attrs.fitmentHint as string) || undefined,
+              priceMinor: r.priceMinor,
+              condition: parseProductCondition(attrs.condition),
+              conditionNotes: (attrs.conditionNotes as string) || null,
+              status: r.status,
+              stockQuantity: stockMap.get(r.id) ?? 0,
+              isDemo: false,
+            };
+          });
+          if (!userOverride) setAdminCache(cacheKey, result);
+          return result;
+        }
+      } catch (err) {
+        console.warn("[Admin Products] DB read fallback:", err);
       }
     }
   }
@@ -239,28 +281,11 @@ export async function getAdminProducts(
       condition: parseProductCondition(p.condition),
       conditionNotes: p.conditionNotes ?? null,
       status: p.status,
+      stockQuantity: 10,
       isDemo: true,
     }));
 
-    result = [
-      ...memoryProducts,
-      ...DEMO_FEATURED_PRODUCTS.map((p) => ({
-        id: p.id,
-        sku: p.sku,
-        name: p.name,
-        brandName: p.brand,
-        categoryName: p.categoryName,
-        categorySlug: p.categorySlug,
-        subcategoryId: p.subcategoryId,
-        fitmentHint: p.fitmentHint,
-        imageUrl: undefined,
-        priceMinor: p.priceMinor,
-        condition: parseProductCondition(p.condition),
-        conditionNotes: p.conditionNotes ?? null,
-        status: "active",
-        isDemo: true,
-      })),
-    ];
+    result = [...memoryProducts];
     if (!userOverride) setAdminCache(cacheKey, result);
     return result;
   }
@@ -285,12 +310,14 @@ export interface AdminProductDetail {
   brandId: string | null;
   brandName: string;
   categoryId: string | null;
+  categorySlug?: string | null;
   categoryName: string;
   priceMinor: number;
   compareAtPriceMinor: number | null;
   shortDescription: string | null;
   description: string | null;
   stockQuantity: number;
+  lowStockThreshold?: number;
   status: string;
   condition: ProductCondition;
   conditionGrade: string | null;
@@ -298,6 +325,8 @@ export interface AdminProductDetail {
   visibleWearOrDefects: string | null;
   testedStatus: string | null;
   warrantyDetails: string | null;
+  returnable: boolean;
+  returnWindowDays: number | null;
   fitmentHint: string | null;
   oemReference: string | null;
   isOem: boolean;
@@ -319,6 +348,15 @@ export async function getAdminProductById(
   userOverride?: SafeUser | null
 ): Promise<AdminProductDetail | null> {
   await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ, userOverride);
+  return getProductDetailWithActor(id);
+}
+
+/**
+ * Internal actor-agnostic product detail loader shared by admin and authorized vendor portals.
+ */
+export async function getProductDetailWithActor(
+  id: string
+): Promise<AdminProductDetail | null> {
 
   if (!id || typeof id !== "string") {
     return null;
@@ -351,6 +389,8 @@ export async function getAdminProductById(
         visibleWearOrDefects: null,
         testedStatus: null,
         warrantyDetails: null,
+        returnable: true,
+        returnWindowDays: 7,
         fitmentHint: memoryProd.fitmentHint ?? null,
         oemReference: null,
         isOem: true,
@@ -401,6 +441,8 @@ export async function getAdminProductById(
         visibleWearOrDefects: demo.visibleWearOrDefects ?? null,
         testedStatus: demo.testedStatus ?? null,
         warrantyDetails: demo.warrantyDetails ?? null,
+        returnable: true,
+        returnWindowDays: 7,
         fitmentHint: demo.fitmentHint ?? null,
         oemReference: demo.oemReference ?? null,
         isOem: true,
@@ -450,6 +492,7 @@ export async function getAdminProductById(
             attributes: products.attributes,
             brandName: brands.name,
             categoryName: categories.name,
+            categorySlug: categories.slug,
           })
           .from(products)
           .leftJoin(brands, eq(products.brandId, brands.id))
@@ -476,16 +519,23 @@ export async function getAdminProductById(
           .where(eq(productImages.productId, p.id))
           .orderBy(desc(productImages.isPrimary), asc(productImages.sortOrder));
 
-        // Query inventory stock quantity if available
+        // Query inventory stock quantity and reorder level if available
         let stockQuantity = 1;
+        let lowStockThreshold = 2;
         try {
           const invRows = await db
-            .select({ quantityOnHand: inventory.quantityOnHand })
+            .select({
+              quantityOnHand: inventory.quantityOnHand,
+              reorderLevel: inventory.reorderLevel,
+            })
             .from(inventory)
             .where(eq(inventory.productId, p.id))
             .limit(1);
           if (invRows[0]?.quantityOnHand !== undefined && invRows[0].quantityOnHand !== null) {
             stockQuantity = invRows[0].quantityOnHand;
+          }
+          if (invRows[0]?.reorderLevel !== undefined && invRows[0].reorderLevel !== null) {
+            lowStockThreshold = invRows[0].reorderLevel;
           }
         } catch {
           // Fallback to default
@@ -501,12 +551,14 @@ export async function getAdminProductById(
           brandId: p.brandId,
           brandName: p.brandName ?? "Generic",
           categoryId: p.categoryId,
+          categorySlug: p.categorySlug ?? null,
           categoryName: p.categoryName ?? "General",
           priceMinor: p.priceMinor,
           compareAtPriceMinor: p.compareAtPriceMinor,
           shortDescription: p.shortDescription,
           description: p.description,
           stockQuantity,
+          lowStockThreshold,
           status: p.status,
           condition: parseProductCondition(attrs.condition),
           conditionGrade: (attrs.conditionGrade as string) || null,
@@ -514,6 +566,13 @@ export async function getAdminProductById(
           visibleWearOrDefects: (attrs.visibleWearOrDefects as string) || null,
           testedStatus: (attrs.testedStatus as string) || null,
           warrantyDetails: (attrs.warrantyDetails as string) || null,
+          returnable: attrs.returnable === false ? false : true,
+          returnWindowDays:
+            typeof attrs.returnWindowDays === "number"
+              ? attrs.returnWindowDays
+              : attrs.returnable === false
+              ? null
+              : 7,
           fitmentHint: (attrs.fitmentHint as string) || null,
           oemReference: (attrs.oemReference as string) || null,
           isOem: Boolean(attrs.isOem),
@@ -685,9 +744,10 @@ async function resolveCategoryUuid(tx: any, categoryInput: string): Promise<stri
     .from(categories)
     .where(
       or(
-        eq(categories.slug, trimmed),
-        eq(categories.slug, canonSlug),
+        ilike(categories.slug, trimmed),
+        ilike(categories.slug, canonSlug),
         ilike(categories.name, trimmed),
+        ilike(categories.name, trimmed.replace(/-/g, " ")),
         ilike(categories.slug, `%${canonSlug}%`)
       )
     )
@@ -723,6 +783,18 @@ export async function createAdminProduct(
   options?: { status?: "draft" | "active" }
 ) {
   const user = await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+  return createProductWithActor(input, user, options);
+}
+
+/**
+ * Shared catalogue product creation helper used by both Admin and active Vendor workflows.
+ * Callers MUST enforce authorization before invoking.
+ */
+export async function createProductWithActor(
+  input: AdminCreateProductInput,
+  user: SafeUser,
+  options?: { status?: "draft" | "active" }
+) {
   const targetStatus = options?.status === "draft" ? "draft" : "active";
 
   // Invariant: Failed inspection on used parts must never permit active publishing
@@ -768,6 +840,13 @@ export async function createAdminProduct(
     testedStatus: input.testedStatus || null,
     inspectionStatus: input.inspectionStatus || null,
     warrantyDetails: input.warrantyDetails || null,
+    returnable: input.returnable === false ? false : true,
+    returnWindowDays:
+      input.returnable === false
+        ? null
+        : typeof input.returnWindowDays === "number"
+        ? input.returnWindowDays
+        : 7,
     partNumber: input.partNumber || null,
     oemNumber: input.oemNumber || input.oemReference || null,
     subcategoryId: input.subcategoryId || null,
@@ -970,6 +1049,16 @@ export async function updateAdminProduct(
   userOverride?: SafeUser | null
 ) {
   const user = await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+  return updateProductWithActor(input, user);
+}
+
+/**
+ * Internal actor-agnostic product updater shared by admin and authorized vendor portals.
+ */
+export async function updateProductWithActor(
+  input: AdminUpdateProductInput,
+  user: SafeUser
+) {
 
   // 1. Enforce unique storage keys across incoming image metadata
   if (input.images && input.images.length > 0) {
@@ -1111,6 +1200,10 @@ export async function updateAdminProduct(
         ...(input.testedStatus !== undefined ? { testedStatus: input.testedStatus } : {}),
         ...(input.inspectionStatus !== undefined ? { inspectionStatus: input.inspectionStatus } : {}),
         ...(input.warrantyDetails !== undefined ? { warrantyDetails: input.warrantyDetails } : {}),
+        ...(input.returnable !== undefined ? { returnable: input.returnable } : {}),
+        ...(input.returnWindowDays !== undefined
+          ? { returnWindowDays: input.returnable === false ? null : input.returnWindowDays }
+          : {}),
         ...(input.partNumber !== undefined ? { partNumber: input.partNumber } : {}),
         ...(input.oemNumber !== undefined ? { oemNumber: input.oemNumber } : {}),
         ...(input.subcategoryId !== undefined ? { subcategoryId: input.subcategoryId } : {}),
@@ -1222,8 +1315,8 @@ export async function updateAdminProduct(
         }
       }
 
-      // Update inventory stock quantity if provided
-      if (input.stockQuantity !== undefined) {
+      // Update inventory stock quantity and/or alert threshold if provided
+      if (input.stockQuantity !== undefined || input.lowStockThreshold !== undefined) {
         try {
           const existingInv = await tx
             .select({ id: inventory.id })
@@ -1234,12 +1327,18 @@ export async function updateAdminProduct(
           if (existingInv.length > 0) {
             await tx
               .update(inventory)
-              .set({ quantityOnHand: input.stockQuantity, updatedAt: new Date() })
+              .set({
+                ...(input.stockQuantity !== undefined ? { quantityOnHand: input.stockQuantity } : {}),
+                ...(input.lowStockThreshold !== undefined ? { reorderLevel: input.lowStockThreshold } : {}),
+                updatedAt: new Date(),
+              })
               .where(eq(inventory.productId, input.id));
           } else {
             await tx.insert(inventory).values({
               productId: input.id,
-              quantityOnHand: input.stockQuantity,
+              quantityOnHand: input.stockQuantity ?? 1,
+              quantityReserved: 0,
+              reorderLevel: input.lowStockThreshold ?? 2,
             });
           }
         } catch {
@@ -1256,7 +1355,7 @@ export async function updateAdminProduct(
       const { deleteCloudinaryAsset } = await import("@/lib/cloudinary");
       for (const storageKey of verifiedKeysToDelete) {
         try {
-          const delRes = await deleteCloudinaryAsset(storageKey, { userOverride });
+          const delRes = await deleteCloudinaryAsset(storageKey, { userOverride: user });
           if (delRes.success) {
             successfulDeletions.push(storageKey);
           } else {
@@ -1358,7 +1457,7 @@ export async function updateAdminProduct(
     const { deleteCloudinaryAsset } = await import("@/lib/cloudinary");
     for (const storageKey of verifiedKeysToDelete) {
       try {
-        const delRes = await deleteCloudinaryAsset(storageKey, { userOverride });
+        const delRes = await deleteCloudinaryAsset(storageKey, { userOverride: user });
         if (delRes.success) {
           successfulDeletions.push(storageKey);
         } else {
@@ -1551,6 +1650,7 @@ export interface AdminCategoryItem {
   status: string;
   sortOrder: number;
   isTopNav: boolean;
+  subcategories?: Array<{ name: string; slug: string; description?: string }>;
 }
 
 export interface AdminBrandItem {
@@ -1588,6 +1688,7 @@ import {
   getInMemoryBrands,
   getInMemoryBrandById,
   setInMemoryBrand,
+  deleteInMemoryBrand,
   getInMemoryBanners,
   setInMemoryBanners,
 } from "@/server/catalogue/demo-state";
@@ -1600,17 +1701,100 @@ export const DEMO_ADMIN_BANNERS: AdminBannerItem[] = INITIAL_DEMO_BANNERS;
  * Loads categories for administrative management.
  */
 export async function getAdminCategories(
-  userOverride?: SafeUser | null
+  userOverride?: SafeUser | null,
+  options?: { allowPublic?: boolean }
 ): Promise<AdminCategoryItem[]> {
-  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ, userOverride);
-
-  const cacheKey = "admin:categories";
-  if (!userOverride) {
-    const cached = getFromAdminCache<AdminCategoryItem[]>(cacheKey);
-    if (cached) return cached;
+  if (!options?.allowPublic) {
+    try {
+      await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ, userOverride);
+    } catch (err) {
+      if (!userOverride) {
+        // Public storefront read allowed
+      } else {
+        throw err;
+      }
+    }
   }
 
-  let result: AdminCategoryItem[] = [];
+  const cacheKey = "admin:categories";
+  // Sync deleted categories and subcategories from siteSettings if database is configured
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        const deletedSettings = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_category_slugs"))
+          .limit(1);
+
+        if (Array.isArray(deletedSettings[0]?.value)) {
+          syncDeletedCategories(deletedSettings[0].value as string[]);
+        }
+      } catch (err) {
+        // non-fatal
+      }
+
+      try {
+        const delSubSetting = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_subcategory_slugs"))
+          .limit(1);
+        if (Array.isArray(delSubSetting[0]?.value)) {
+          syncDeletedSubcategories(delSubSetting[0].value as Array<{ categorySlug: string; slug: string }>);
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
+  if (!userOverride) {
+    const cached = getFromAdminCache<AdminCategoryItem[]>(cacheKey);
+    if (cached) {
+      return cached
+        .filter(
+          (c) =>
+            !isCategoryDeleted(c.slug) &&
+            !isCategoryDeleted(resolveCanonicalCategorySlug(c.slug)) &&
+            !isCategoryDeleted(c.name)
+        )
+        .map((c) => ({
+          ...c,
+          subcategories: (c.subcategories || []).filter(
+            (s) =>
+              !isSubcategoryDeleted(c.slug, s.slug) &&
+              !isSubcategoryDeleted(resolveCanonicalCategorySlug(c.slug), s.slug)
+          ),
+        }));
+    }
+  }
+
+  // Sourced directly from User Storefront taxonomy (NAVBAR_CATEGORIES)
+  const userStorefrontCategories: AdminCategoryItem[] = NAVBAR_CATEGORIES
+    .filter(
+      (c) =>
+        !isCategoryDeleted(c.slug) &&
+        !isCategoryDeleted(resolveCanonicalCategorySlug(c.slug)) &&
+        !isCategoryDeleted(c.name)
+    )
+    .map((c, idx) => ({
+      id: c.id || c.slug,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || `${c.name} automotive replacement parts and catalogue components.`,
+      imageUrl: null,
+      storageKey: null,
+      status: "active",
+      sortOrder: (idx + 1) * 10,
+      isTopNav: true,
+      subcategories: (c.subcategories || []).filter(
+        (s) =>
+          !isSubcategoryDeleted(c.slug, s.slug) &&
+          !isSubcategoryDeleted(resolveCanonicalCategorySlug(c.slug), s.slug)
+      ),
+    }));
 
   if (isDatabaseConfigured()) {
     const db = getDb();
@@ -1618,36 +1802,314 @@ export async function getAdminCategories(
       throw new Error("DATABASE_UNAVAILABLE: Database connection is not available.");
     }
 
-    const rows = await db
-      .select({
-        id: categories.id,
-        name: categories.name,
-        slug: categories.slug,
-        description: categories.description,
-        imageUrl: categories.imageUrl,
-        status: categories.status,
-        sortOrder: categories.sortOrder,
-        isTopNav: categories.isTopNav,
-      })
-      .from(categories)
-      .orderBy(asc(categories.sortOrder), asc(categories.name));
+    try {
+      const rows = await db
+        .select({
+          id: categories.id,
+          name: categories.name,
+          slug: categories.slug,
+          description: categories.description,
+          imageUrl: categories.imageUrl,
+          status: categories.status,
+          sortOrder: categories.sortOrder,
+          isTopNav: categories.isTopNav,
+        })
+        .from(categories)
+        .where(isNull(categories.parentId))
+        .orderBy(asc(categories.sortOrder), asc(categories.name));
 
-    if (rows.length > 0 || !isExplicitDevOrTest()) {
-      result = rows.map((cat) => ({
-        ...cat,
-        storageKey: extractCloudinaryStorageKey(cat.imageUrl),
-      }));
-      if (!userOverride) setAdminCache(cacheKey, result);
-      return result;
+      const merged = [...userStorefrontCategories];
+
+      for (const row of rows) {
+        const rowSlugLower = row.slug.toLowerCase();
+        const rowNameLower = row.name.toLowerCase();
+        if (
+          isCategoryDeleted(row.slug) ||
+          isCategoryDeleted(rowSlugLower) ||
+          isCategoryDeleted(row.name) ||
+          isCategoryDeleted(rowNameLower)
+        )
+          continue;
+
+        const canonical = resolveCanonicalCategorySlug(row.slug).toLowerCase();
+        if (isCategoryDeleted(canonical)) continue;
+
+        const matchIdx = merged.findIndex(
+          (m) =>
+            m.slug.toLowerCase() === row.slug.toLowerCase() ||
+            m.slug.toLowerCase() === canonical.toLowerCase() ||
+            m.name.toLowerCase() === row.name.toLowerCase()
+        );
+
+        if (matchIdx !== -1 && merged[matchIdx]) {
+          const existing = merged[matchIdx]!;
+          merged[matchIdx] = {
+            id: row.id,
+            name: existing.name,
+            slug: existing.slug,
+            description: row.description || existing.description,
+            imageUrl: row.imageUrl,
+            storageKey: extractCloudinaryStorageKey(row.imageUrl),
+            status: existing.status,
+            sortOrder: existing.sortOrder,
+            isTopNav: row.isTopNav,
+            subcategories: existing.subcategories || [],
+          };
+        } else {
+          merged.push({
+            id: row.id,
+            name: row.name,
+            slug: row.slug,
+            description: row.description,
+            imageUrl: row.imageUrl,
+            storageKey: extractCloudinaryStorageKey(row.imageUrl),
+            status: row.status,
+            sortOrder: row.sortOrder,
+            isTopNav: row.isTopNav,
+            subcategories: [],
+          });
+        }
+      }
+
+      // Load custom_categories from siteSettings for cross-session hydration
+      try {
+        const catSetting = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "custom_categories"))
+          .limit(1);
+
+        if (Array.isArray(catSetting[0]?.value)) {
+          const customCats = catSetting[0].value as Array<{
+            name: string;
+            slug: string;
+            description?: string;
+          }>;
+          for (const cc of customCats) {
+            if (!cc.name || !cc.slug) continue;
+            const ccSlug = cc.slug.toLowerCase();
+            if (isCategoryDeleted(cc.slug) || isCategoryDeleted(ccSlug) || isCategoryDeleted(cc.name)) continue;
+
+            const existingIdx = merged.findIndex(
+              (m) =>
+                m.slug.toLowerCase() === ccSlug ||
+                m.name.toLowerCase() === cc.name.toLowerCase()
+            );
+            if (existingIdx === -1) {
+              merged.push({
+                id: cc.slug,
+                name: cc.name,
+                slug: cc.slug,
+                description: cc.description || `${cc.name} automotive replacement parts.`,
+                imageUrl: null,
+                storageKey: null,
+                status: "active",
+                sortOrder: 15,
+                isTopNav: true,
+                subcategories: [],
+              });
+            }
+          }
+        }
+      } catch (err) {
+        // non-fatal
+      }
+
+      // Load all subcategories from DB (child categories + siteSettings)
+      try {
+        const subRows = await db
+          .select({
+            id: categories.id,
+            name: categories.name,
+            slug: categories.slug,
+            parentId: categories.parentId,
+            description: categories.description,
+          })
+          .from(categories)
+          .where(isNotNull(categories.parentId))
+          .orderBy(asc(categories.name));
+
+        let customSubSettings: Array<{ categorySlug: string; name: string; slug: string }> = [];
+        try {
+          const subSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "custom_subcategories"))
+            .limit(1);
+          if (Array.isArray(subSetting[0]?.value)) {
+            customSubSettings = subSetting[0].value as typeof customSubSettings;
+          }
+        } catch {
+          // non-fatal
+        }
+
+        try {
+          const delSubSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "deleted_subcategory_slugs"))
+            .limit(1);
+          if (Array.isArray(delSubSetting[0]?.value)) {
+            syncDeletedSubcategories(delSubSetting[0].value as Array<{ categorySlug: string; slug: string }>);
+          }
+        } catch {
+          // non-fatal
+        }
+
+        for (const cat of merged) {
+          let catSubs = cat.subcategories ? [...cat.subcategories] : [];
+
+          // 1. match subRows where parentId === cat.id
+          const matchingSubRows = subRows.filter((r) => r.parentId === cat.id);
+          for (const sub of matchingSubRows) {
+            if (!catSubs.some((s) => s.slug.toLowerCase() === sub.slug.toLowerCase())) {
+              catSubs.push({
+                name: sub.name,
+                slug: sub.slug,
+                description: sub.description || undefined,
+              });
+            }
+          }
+
+          // 2. match customSubSettings where categorySlug matches cat.slug
+          const matchingSettings = customSubSettings.filter(
+            (s) =>
+              s.categorySlug.toLowerCase() === cat.slug.toLowerCase() ||
+              resolveCanonicalCategorySlug(s.categorySlug).toLowerCase() ===
+                resolveCanonicalCategorySlug(cat.slug).toLowerCase()
+          );
+          for (const sub of matchingSettings) {
+            if (!catSubs.some((s) => s.slug.toLowerCase() === sub.slug.toLowerCase())) {
+              catSubs.push({
+                name: sub.name,
+                slug: sub.slug,
+              });
+            }
+          }
+
+          // Exclude any subcategories marked as deleted
+          catSubs = catSubs.filter((s) => !isSubcategoryDeleted(cat.slug, s.slug));
+
+          cat.subcategories = catSubs;
+
+          // Also register into in-memory NAVBAR_CATEGORIES
+          registerCustomCategory({
+            name: cat.name,
+            slug: cat.slug,
+            description: cat.description || undefined,
+          });
+          for (const s of catSubs) {
+            registerCustomSubcategory(cat.slug, s);
+          }
+        }
+
+        // 3. Extract distinct subcategories from existing products in DB
+        try {
+          const productRows = await db
+            .select({
+              categoryId: products.categoryId,
+              attributes: products.attributes,
+            })
+            .from(products);
+
+          for (const p of productRows) {
+            const attrs = (p.attributes as Record<string, unknown>) || {};
+            const subId = (attrs.subcategoryId as string) || (attrs.subcategory as string);
+            if (!subId || typeof subId !== "string" || !subId.trim()) continue;
+
+            const cleanSubSlug = subId.trim().toLowerCase().replace(/\s+/g, "-");
+            const cleanSubName = subId
+              .trim()
+              .replace(/-/g, " ")
+              .replace(/\b\w/g, (l) => l.toUpperCase());
+
+            const targetCat = merged.find(
+              (m) =>
+                m.id === p.categoryId ||
+                m.slug.toLowerCase() === p.categoryId?.toLowerCase()
+            );
+
+            if (targetCat) {
+              if (!targetCat.subcategories) targetCat.subcategories = [];
+              if (
+                !targetCat.subcategories.some(
+                  (s) => s.slug.toLowerCase() === cleanSubSlug
+                ) &&
+                !isSubcategoryDeleted(targetCat.slug, cleanSubSlug)
+              ) {
+                targetCat.subcategories.push({
+                  name: cleanSubName,
+                  slug: cleanSubSlug,
+                });
+                registerCustomSubcategory(targetCat.slug, {
+                  name: cleanSubName,
+                  slug: cleanSubSlug,
+                });
+              }
+            }
+          }
+        } catch {
+          // non-fatal
+        }
+
+        // 4. In-memory created products
+        try {
+          const inMemory = getInMemoryCreatedProducts();
+          for (const imp of inMemory) {
+            if (!imp.subcategoryId) continue;
+            const cleanSubSlug = imp.subcategoryId.trim().toLowerCase().replace(/\s+/g, "-");
+            const cleanSubName = imp.subcategoryId
+              .trim()
+              .replace(/-/g, " ")
+              .replace(/\b\w/g, (l) => l.toUpperCase());
+            const targetCat = merged.find(
+              (m) =>
+                m.slug.toLowerCase() === imp.categorySlug?.toLowerCase() ||
+                m.id === imp.categorySlug ||
+                m.name.toLowerCase() === imp.categoryName?.toLowerCase()
+            );
+            if (targetCat) {
+              if (!targetCat.subcategories) targetCat.subcategories = [];
+              if (
+                !targetCat.subcategories.some(
+                  (s) => s.slug.toLowerCase() === cleanSubSlug
+                ) &&
+                !isSubcategoryDeleted(targetCat.slug, cleanSubSlug)
+              ) {
+                targetCat.subcategories.push({
+                  name: cleanSubName,
+                  slug: cleanSubSlug,
+                });
+                registerCustomSubcategory(targetCat.slug, {
+                  name: cleanSubName,
+                  slug: cleanSubSlug,
+                });
+              }
+            }
+          }
+        } catch {
+          // non-fatal
+        }
+      } catch (err) {
+        console.warn("[Admin Categories] Subcategories read fallback:", err);
+      }
+
+      // Ensure all merged categories have strictly filtered subcategories
+      for (const cat of merged) {
+        if (cat.subcategories) {
+          cat.subcategories = cat.subcategories.filter((s) => !isSubcategoryDeleted(cat.slug, s.slug));
+        }
+      }
+
+      if (!userOverride) setAdminCache(cacheKey, merged);
+      return merged;
+    } catch (err) {
+      console.warn("[Admin Categories] DB read fallback:", err);
     }
   }
 
-  result = getInMemoryCategories().map((c) => ({
-    ...c,
-    storageKey: extractCloudinaryStorageKey(c.imageUrl),
-  }));
-  if (!userOverride) setAdminCache(cacheKey, result);
-  return result;
+  if (!userOverride) setAdminCache(cacheKey, userStorefrontCategories);
+  return userStorefrontCategories;
 }
 
 /**
@@ -1690,25 +2152,129 @@ export async function createAdminCategory(
     cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") ||
     `cat-${Date.now()}`;
 
+  registerCustomCategory({
+    name: cleanName,
+    slug: cleanSlug,
+    description: input.description?.trim(),
+  });
+
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (db) {
       try {
-        const [created] = await db
-          .insert(categories)
-          .values({
-            name: cleanName,
-            slug: cleanSlug,
-            description: input.description?.trim() || null,
-            imageUrl: input.imageUrl?.trim() || null,
-            isTopNav: Boolean(input.isTopNav),
-            status: "active",
-            sortOrder: 10,
-          })
-          .returning();
+        const existingCat = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(ilike(categories.slug, cleanSlug))
+          .limit(1);
+
+        let created;
+        if (existingCat[0]?.id) {
+          const [updated] = await db
+            .update(categories)
+            .set({
+              name: cleanName,
+              description: input.description?.trim() || null,
+              imageUrl: input.imageUrl?.trim() || null,
+              isTopNav: input.isTopNav !== undefined ? Boolean(input.isTopNav) : true,
+              status: "active",
+              updatedAt: new Date(),
+            })
+            .where(eq(categories.id, existingCat[0].id))
+            .returning();
+          created = updated;
+        } else {
+          const [inserted] = await db
+            .insert(categories)
+            .values({
+              name: cleanName,
+              slug: cleanSlug,
+              description: input.description?.trim() || null,
+              imageUrl: input.imageUrl?.trim() || null,
+              isTopNav: input.isTopNav !== undefined ? Boolean(input.isTopNav) : true,
+              status: "active",
+              sortOrder: 10,
+            })
+            .returning();
+          created = inserted;
+        }
+
+        // Also persist in siteSettings custom_categories for cross-session hydration
+        try {
+          const existingSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "custom_categories"))
+            .limit(1);
+
+          const currentCustomCats: Array<{ name: string; slug: string; description?: string }> =
+            Array.isArray(existingSetting[0]?.value)
+              ? (existingSetting[0].value as Array<{ name: string; slug: string; description?: string }>)
+              : [];
+
+          const catIdx = currentCustomCats.findIndex(
+            (c) => c.slug.toLowerCase() === cleanSlug.toLowerCase()
+          );
+          if (catIdx !== -1 && currentCustomCats[catIdx]) {
+            currentCustomCats[catIdx] = {
+              name: cleanName,
+              slug: cleanSlug,
+              description: input.description?.trim(),
+            };
+          } else {
+            currentCustomCats.push({
+              name: cleanName,
+              slug: cleanSlug,
+              description: input.description?.trim(),
+            });
+          }
+
+          if (existingSetting[0]) {
+            await db
+              .update(siteSettings)
+              .set({
+                value: currentCustomCats,
+                updatedAt: new Date(),
+              })
+              .where(eq(siteSettings.key, "custom_categories"));
+          } else {
+            await db.insert(siteSettings).values({
+              key: "custom_categories",
+              value: currentCustomCats,
+              updatedAt: new Date(),
+            });
+          }
+        } catch (settingsErr) {
+          console.warn("[Admin Category] siteSettings persistence non-fatal:", settingsErr);
+        }
+
+        // Remove from deleted_category_slugs in siteSettings if present
+        try {
+          const delSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "deleted_category_slugs"))
+            .limit(1);
+
+          if (Array.isArray(delSetting[0]?.value)) {
+            const canonClean = resolveCanonicalCategorySlug(cleanSlug).toLowerCase();
+            const filteredDeleted = (delSetting[0].value as string[]).filter(
+              (s) =>
+                s.toLowerCase() !== cleanSlug.toLowerCase() &&
+                s.toLowerCase() !== canonClean &&
+                s.toLowerCase() !== cleanName.toLowerCase()
+            );
+            await db
+              .update(siteSettings)
+              .set({ value: filteredDeleted, updatedAt: new Date() })
+              .where(eq(siteSettings.key, "deleted_category_slugs"));
+          }
+        } catch {
+          // non-fatal
+        }
 
         if (created) {
-          invalidateAdminCache("categories");
+          invalidateAdminCache();
           return {
             success: true,
             category: {
@@ -1741,7 +2307,7 @@ export async function createAdminCategory(
     storageKey: input.storageKey?.trim() || extractCloudinaryStorageKey(input.imageUrl),
     status: "active",
     sortOrder: 10,
-    isTopNav: Boolean(input.isTopNav),
+    isTopNav: input.isTopNav !== undefined ? Boolean(input.isTopNav) : true,
   };
   setInMemoryCategory(newCatId, newCat);
   invalidateAdminCache("categories");
@@ -1795,9 +2361,9 @@ export async function createAdminSubcategory(
 
         // Check if subcategory row already exists in DB
         const existing = await db
-          .select({ id: categories.id })
+          .select({ id: categories.id, parentId: categories.parentId })
           .from(categories)
-          .where(eq(categories.slug, cleanSlug))
+          .where(ilike(categories.slug, cleanSlug))
           .limit(1);
 
         if (!existing[0]?.id) {
@@ -1809,6 +2375,17 @@ export async function createAdminSubcategory(
             status: "active",
             sortOrder: 50,
           });
+        } else {
+          // If already exists, update parentId to current category and ensure status is active
+          await db
+            .update(categories)
+            .set({
+              name: cleanName,
+              parentId,
+              status: "active",
+              updatedAt: new Date(),
+            })
+            .where(eq(categories.id, existing[0].id));
         }
 
         // Persist in siteSettings custom_subcategories for cross-session hydration
@@ -1822,19 +2399,65 @@ export async function createAdminSubcategory(
           ? (existingSetting[0].value as Array<{ categorySlug: string; name: string; slug: string }>)
           : [];
 
-        if (!currentList.some((s) => s.slug === cleanSlug && s.categorySlug === input.categorySlug)) {
-          currentList.push({ categorySlug: input.categorySlug, name: cleanName, slug: cleanSlug });
-          if (existingSetting[0]) {
+        const subIdx = currentList.findIndex(
+          (s) => s.slug.toLowerCase() === cleanSlug.toLowerCase()
+        );
+        if (subIdx !== -1 && currentList[subIdx]) {
+          currentList[subIdx] = {
+            categorySlug: input.categorySlug,
+            name: cleanName,
+            slug: cleanSlug,
+          };
+        } else {
+          currentList.push({
+            categorySlug: input.categorySlug,
+            name: cleanName,
+            slug: cleanSlug,
+          });
+        }
+
+        if (existingSetting[0]) {
+          await db
+            .update(siteSettings)
+            .set({ value: currentList, updatedAt: new Date() })
+            .where(eq(siteSettings.key, "custom_subcategories"));
+        } else {
+          await db.insert(siteSettings).values({
+            key: "custom_subcategories",
+            value: currentList,
+          });
+        }
+        // Remove from deleted_subcategory_slugs in siteSettings if present
+        try {
+          const delSubSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "deleted_subcategory_slugs"))
+            .limit(1);
+
+          if (Array.isArray(delSubSetting[0]?.value)) {
+            const catClean = input.categorySlug.trim().toLowerCase();
+            const subClean = cleanSlug.toLowerCase();
+            const canonCat = resolveCanonicalCategorySlug(catClean).toLowerCase();
+
+            const filteredDeleted = (
+              delSubSetting[0].value as Array<{ categorySlug: string; slug: string }>
+            ).filter(
+              (s) =>
+                !(
+                  (s.categorySlug.toLowerCase() === catClean ||
+                    s.categorySlug.toLowerCase() === canonCat) &&
+                  s.slug.toLowerCase() === subClean
+                )
+            );
+
             await db
               .update(siteSettings)
-              .set({ value: currentList, updatedAt: new Date() })
-              .where(eq(siteSettings.key, "custom_subcategories"));
-          } else {
-            await db.insert(siteSettings).values({
-              key: "custom_subcategories",
-              value: currentList,
-            });
+              .set({ value: filteredDeleted, updatedAt: new Date() })
+              .where(eq(siteSettings.key, "deleted_subcategory_slugs"));
           }
+        } catch {
+          // non-fatal
         }
       } catch (err) {
         console.warn("[Admin Subcategory] DB persistence notice:", err);
@@ -1842,12 +2465,368 @@ export async function createAdminSubcategory(
     }
   }
 
-  invalidateAdminCache("categories");
+  invalidateAdminCache();
   return {
     success: true,
     name: cleanName,
     slug: cleanSlug,
     categorySlug: input.categorySlug,
+  };
+}
+
+/**
+ * Deletes a subcategory under an existing parent category.
+ * Dynamically unregisters from NAVBAR_CATEGORIES and persists to PostgreSQL / siteSettings.
+ */
+export async function deleteAdminSubcategory(
+  categorySlug: string,
+  subcategorySlug: string,
+  userOverride?: SafeUser | null
+): Promise<{ success: boolean; categorySlug: string; subcategorySlug: string }> {
+  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+
+  if (!categorySlug || !subcategorySlug) {
+    throw new Error("Both category slug and subcategory slug are required for deletion.");
+  }
+
+  const catRaw = categorySlug.trim();
+  const subRaw = subcategorySlug.trim();
+  const catClean = catRaw.toLowerCase();
+  const subClean = subRaw.toLowerCase();
+  const canon = resolveCanonicalCategorySlug(catClean).toLowerCase();
+
+  // 1. Remove from in-memory NAVBAR_CATEGORIES & record as deleted
+  unregisterCustomSubcategory(catClean, subClean);
+  unregisterCustomSubcategory(canon, subClean);
+
+  // 2. Neon PostgreSQL DB updates
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        const isCatUuid = UUID_REGEX.test(catRaw);
+        const parentRows = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(
+            isCatUuid
+              ? or(
+                  ilike(categories.slug, catClean),
+                  ilike(categories.slug, canon),
+                  ilike(categories.slug, catRaw),
+                  ilike(categories.name, catRaw),
+                  eq(categories.id, catRaw)
+                )
+              : or(
+                  ilike(categories.slug, catClean),
+                  ilike(categories.slug, canon),
+                  ilike(categories.slug, catRaw),
+                  ilike(categories.name, catRaw)
+                )
+          );
+
+        const parentIds = parentRows.map((r) => r.id);
+
+        // Find and delete subcategory row in DB if exists
+        const subWhere = parentIds.length > 0
+          ? and(
+              or(
+                ilike(categories.slug, subClean),
+                ilike(categories.slug, subRaw),
+                ilike(categories.name, subRaw)
+              ),
+              inArray(categories.parentId, parentIds)
+            )
+          : and(
+              or(
+                ilike(categories.slug, subClean),
+                ilike(categories.slug, subRaw),
+                ilike(categories.name, subRaw)
+              ),
+              isNotNull(categories.parentId)
+            );
+
+        const subRows = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(subWhere);
+
+        const subIds = subRows.map((r) => r.id);
+
+        if (subIds.length > 0) {
+          // Detach any products assigned to this subcategory
+          await db
+            .update(products)
+            .set({ categoryId: parentIds[0] || null })
+            .where(inArray(products.categoryId, subIds));
+
+          // Delete from categories table
+          await db.delete(categories).where(inArray(categories.id, subIds));
+        }
+
+        // 3. Remove from siteSettings custom_subcategories
+        try {
+          const existingSetting = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "custom_subcategories"))
+            .limit(1);
+
+          if (Array.isArray(existingSetting[0]?.value)) {
+            const currentList = existingSetting[0].value as Array<{
+              categorySlug: string;
+              name: string;
+              slug: string;
+            }>;
+            const filtered = currentList.filter(
+              (s) =>
+                !(
+                  s.slug.toLowerCase() === subClean &&
+                  (s.categorySlug.toLowerCase() === catClean ||
+                    resolveCanonicalCategorySlug(s.categorySlug).toLowerCase() === canon)
+                )
+            );
+            await db
+              .update(siteSettings)
+              .set({ value: filtered, updatedAt: new Date() })
+              .where(eq(siteSettings.key, "custom_subcategories"));
+          }
+        } catch (settingsErr) {
+          console.warn("[Admin Subcategory] siteSettings custom_subcategories update warning:", settingsErr);
+        }
+
+        // 4. Persist in siteSettings deleted_subcategory_slugs
+        try {
+          const existingDeleted = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "deleted_subcategory_slugs"))
+            .limit(1);
+
+          const currentDeleted = Array.isArray(existingDeleted[0]?.value)
+            ? (existingDeleted[0].value as Array<{ categorySlug: string; slug: string }>)
+            : [];
+
+          let changed = false;
+          const targetKeys = [
+            { categorySlug: catClean, slug: subClean },
+            { categorySlug: canon, slug: subClean },
+            { categorySlug: catRaw.toLowerCase(), slug: subRaw.toLowerCase() },
+          ];
+
+          for (const target of targetKeys) {
+            if (
+              !currentDeleted.some(
+                (d) =>
+                  d.slug.toLowerCase() === target.slug.toLowerCase() &&
+                  d.categorySlug.toLowerCase() === target.categorySlug.toLowerCase()
+              )
+            ) {
+              currentDeleted.push(target);
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            if (existingDeleted[0]) {
+              await db
+                .update(siteSettings)
+                .set({ value: currentDeleted, updatedAt: new Date() })
+                .where(eq(siteSettings.key, "deleted_subcategory_slugs"));
+            } else {
+              await db.insert(siteSettings).values({
+                key: "deleted_subcategory_slugs",
+                value: currentDeleted,
+              });
+            }
+          }
+        } catch (delErr) {
+          console.warn("[Admin Subcategory] siteSettings deleted_subcategory_slugs persistence warning:", delErr);
+        }
+      } catch (err) {
+        console.warn("[Admin Subcategory] DB deletion notice:", err);
+      }
+    }
+  }
+
+  invalidateAdminCache();
+  return {
+    success: true,
+    categorySlug: catClean,
+    subcategorySlug: subClean,
+  };
+}
+
+/**
+ * Deletes a category and cascades deletion to all its subcategories across
+ * the Admin Catalogue, Brands & Categories explorer, and User Storefront.
+ */
+export async function deleteAdminCategory(
+  categorySlugOrId: string,
+  userOverride?: SafeUser | null
+): Promise<{ success: boolean; slug: string }> {
+  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+
+  if (!categorySlugOrId || categorySlugOrId.trim().length === 0) {
+    throw new Error("Category slug or ID is required for deletion.");
+  }
+
+  const rawInput = categorySlugOrId.trim();
+  const cleanSlug = rawInput.toLowerCase();
+  const canon = resolveCanonicalCategorySlug(cleanSlug).toLowerCase();
+
+  // 1. Remove from in-memory NAVBAR_CATEGORIES (immediately updates User Storefront and Brands & Categories)
+  unregisterCategory(cleanSlug);
+  unregisterCategory(canon);
+  unregisterCategory(rawInput);
+
+  // 2. Cascade delete from Neon PostgreSQL database
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      let actualSlug = cleanSlug;
+      try {
+        const isUuid = UUID_REGEX.test(rawInput);
+        const whereClause = isUuid
+          ? or(
+              ilike(categories.slug, cleanSlug),
+              ilike(categories.slug, canon),
+              ilike(categories.slug, rawInput),
+              ilike(categories.name, rawInput),
+              eq(categories.id, rawInput)
+            )
+          : or(
+              ilike(categories.slug, cleanSlug),
+              ilike(categories.slug, canon),
+              ilike(categories.slug, rawInput),
+              ilike(categories.name, rawInput)
+            );
+
+        const foundRows = await db
+          .select({ id: categories.id, slug: categories.slug })
+          .from(categories)
+          .where(whereClause);
+
+        const parentIds = foundRows.map((r) => r.id);
+
+        if (parentIds.length > 0) {
+          actualSlug = foundRows[0]?.slug || cleanSlug;
+
+          // Find all subcategories under these parents
+          const subRows = await db
+            .select({ id: categories.id })
+            .from(categories)
+            .where(inArray(categories.parentId, parentIds));
+
+          const allCatIds = [...parentIds, ...subRows.map((r) => r.id)];
+
+          // Safely detach products pointing to these categories
+          if (allCatIds.length > 0) {
+            await db
+              .update(products)
+              .set({ categoryId: null, status: "archived" })
+              .where(inArray(products.categoryId, allCatIds));
+          }
+
+          // Delete all subcategories
+          await db.delete(categories).where(inArray(categories.parentId, parentIds));
+
+          // Delete parent categories
+          await db.delete(categories).where(inArray(categories.id, parentIds));
+        }
+
+        // Direct safety delete by slug or name
+        await db.delete(categories).where(
+          or(
+            ilike(categories.slug, cleanSlug),
+            ilike(categories.slug, canon),
+            ilike(categories.slug, rawInput),
+            ilike(categories.name, rawInput)
+          )
+        );
+      } catch (dbCascadeErr) {
+        console.warn("[Admin Delete Category] DB cascade notice:", dbCascadeErr);
+      }
+
+      // Persist deleted slug in siteSettings "deleted_category_slugs"
+      try {
+        const existingDeleted = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_category_slugs"))
+          .limit(1);
+
+        const currentDeleted: string[] = Array.isArray(existingDeleted[0]?.value)
+          ? (existingDeleted[0].value as string[])
+          : [];
+
+        let changed = false;
+        const targetSlugs = [actualSlug.toLowerCase(), cleanSlug.toLowerCase(), canon.toLowerCase(), rawInput.toLowerCase()];
+        for (const s of targetSlugs) {
+          if (!currentDeleted.includes(s)) {
+            currentDeleted.push(s);
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          if (existingDeleted[0]) {
+            await db
+              .update(siteSettings)
+              .set({ value: currentDeleted, updatedAt: new Date() })
+              .where(eq(siteSettings.key, "deleted_category_slugs"));
+          } else {
+            await db.insert(siteSettings).values({
+              key: "deleted_category_slugs",
+              value: currentDeleted,
+            });
+          }
+        }
+      } catch (settingsErr) {
+        console.warn("[Admin Delete Category] siteSettings deleted_category_slugs error:", settingsErr);
+      }
+
+      // Remove from custom_categories in siteSettings if present
+      try {
+        const existingCustom = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "custom_categories"))
+          .limit(1);
+
+        if (Array.isArray(existingCustom[0]?.value)) {
+          const updatedCustom = (existingCustom[0].value as Array<{ slug?: string; name?: string }>).filter(
+            (c) => {
+              const s = (c.slug || "").toLowerCase();
+              const n = (c.name || "").toLowerCase();
+              return (
+                s !== actualSlug.toLowerCase() &&
+                s !== cleanSlug &&
+                s !== canon &&
+                s !== rawInput.toLowerCase() &&
+                n !== actualSlug.toLowerCase() &&
+                n !== cleanSlug &&
+                n !== rawInput.toLowerCase()
+              );
+            }
+          );
+          await db
+            .update(siteSettings)
+            .set({ value: updatedCustom, updatedAt: new Date() })
+            .where(eq(siteSettings.key, "custom_categories"));
+        }
+      } catch (customErr) {
+        console.warn("[Admin Delete Category] siteSettings custom_categories cleanup error:", customErr);
+      }
+    }
+  }
+
+  // 3. Clear admin and catalogue cache completely
+  invalidateAdminCache();
+
+  return {
+    success: true,
+    slug: cleanSlug,
   };
 }
 
@@ -2142,49 +3121,85 @@ export async function getAdminBrands(
       throw new Error("DATABASE_UNAVAILABLE: Database connection is not available.");
     }
 
-    const rows = await db
-      .select({
-        id: brands.id,
-        name: brands.name,
-        slug: brands.slug,
-        logoUrl: brands.logoUrl,
-        status: brands.status,
-      })
-      .from(brands)
-      .orderBy(asc(brands.name));
+    try {
+      const rows = await db
+        .select({
+          id: brands.id,
+          name: brands.name,
+          slug: brands.slug,
+          logoUrl: brands.logoUrl,
+          status: brands.status,
+        })
+        .from(brands)
+        .orderBy(asc(brands.name));
 
-    if (rows.length > 0) {
-      const dbBrands: AdminBrandItem[] = rows.map((b) => ({
-        ...b,
-        storageKey: extractCloudinaryStorageKey(b.logoUrl),
-      }));
+      if (rows.length > 0) {
+        const dbBrands: AdminBrandItem[] = rows.map((b) => ({
+          ...b,
+          storageKey: extractCloudinaryStorageKey(b.logoUrl),
+        }));
 
-      const existingSlugs = new Set(rows.map((r) => r.slug.toLowerCase()));
-      const existingNames = new Set(rows.map((r) => r.name.toLowerCase()));
+        const existingSlugs = new Set(rows.map((r) => r.slug.toLowerCase()));
+        const existingNames = new Set(rows.map((r) => r.name.toLowerCase()));
 
-      const masterBrands = getInMemoryBrands().map((b) => ({
-        ...b,
-        storageKey: extractCloudinaryStorageKey(b.logoUrl),
-      }));
+        const masterBrands = getInMemoryBrands().map((b) => ({
+          ...b,
+          storageKey: extractCloudinaryStorageKey(b.logoUrl),
+        }));
 
-      const missingMasters = masterBrands.filter(
-        (m) => !existingSlugs.has(m.slug.toLowerCase()) && !existingNames.has(m.name.toLowerCase())
-      );
+        const missingMasters = masterBrands.filter(
+          (m) => !existingSlugs.has(m.slug.toLowerCase()) && !existingNames.has(m.name.toLowerCase())
+        );
 
-      result = [...dbBrands, ...missingMasters].sort((a, b) => a.name.localeCompare(b.name));
-      if (!userOverride) setAdminCache(cacheKey, result);
-      return result;
-    } else if (!isExplicitDevOrTest()) {
-      result = [];
-      if (!userOverride) setAdminCache(cacheKey, result);
-      return result;
+        result = [...dbBrands, ...missingMasters].sort((a, b) => a.name.localeCompare(b.name));
+      } else if (!isExplicitDevOrTest()) {
+        result = [];
+      }
+    } catch (err) {
+      if (!isExplicitDevOrTest()) throw err;
+      console.warn("[Admin Brands] DB read fallback:", err);
     }
   }
 
-  result = getInMemoryBrands().map((b) => ({
-    ...b,
-    storageKey: extractCloudinaryStorageKey(b.logoUrl),
-  }));
+  if (result.length === 0) {
+    result = getInMemoryBrands().map((b) => ({
+      ...b,
+      storageKey: extractCloudinaryStorageKey(b.logoUrl),
+    }));
+  }
+
+  // Filter out any deleted brands recorded in siteSettings
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDb();
+      if (db) {
+        const deletedSetting = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_brand_slugs"))
+          .limit(1);
+        if (Array.isArray(deletedSetting[0]?.value)) {
+          const delSet = new Set((deletedSetting[0].value as string[]).map((s) => s.toLowerCase()));
+          result = result.filter((b) => !delSet.has(b.slug.toLowerCase()) && !delSet.has(b.id.toLowerCase()));
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  // Strictly filter to Indian brands
+  const NON_INDIAN_BRANDS = new Set([
+    "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+    "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+    "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+    "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia"
+  ]);
+
+  result = result.filter(
+    (b) => !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) && !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
+  );
+
   if (!userOverride) setAdminCache(cacheKey, result);
   return result;
 }
@@ -2277,6 +3292,92 @@ export async function createAdminBrand(
     success: true,
     brand: newBrand,
     isDemo: true,
+  };
+}
+
+/**
+ * Deletes a brand from the catalogue and database.
+ */
+export async function deleteAdminBrand(
+  brandIdOrSlug: string,
+  userOverride?: SafeUser | null
+): Promise<{ success: boolean; slug: string }> {
+  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+
+  if (!brandIdOrSlug || brandIdOrSlug.trim().length === 0) {
+    throw new Error("Brand ID or slug is required for deletion.");
+  }
+
+  const clean = brandIdOrSlug.trim().toLowerCase();
+
+  // 1. Remove from in-memory demo state
+  deleteInMemoryBrand(clean);
+
+  // 2. Cascade delete from Neon PostgreSQL database
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        const found = await db
+          .select({ id: brands.id, slug: brands.slug })
+          .from(brands)
+          .where(
+            or(
+              eq(brands.slug, clean),
+              eq(brands.id, clean)
+            )
+          )
+          .limit(1);
+
+        const brandId = found[0]?.id;
+        const brandSlug = found[0]?.slug || clean;
+
+        if (brandId) {
+          // Safely detach products pointing to this brand
+          await db
+            .update(products)
+            .set({ brandId: null })
+            .where(eq(products.brandId, brandId));
+
+          // Delete from brands table
+          await db.delete(brands).where(eq(brands.id, brandId));
+        }
+
+        // Persist deleted brand in siteSettings deleted_brand_slugs
+        const existingDeleted = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "deleted_brand_slugs"))
+          .limit(1);
+
+        const currentDeleted = Array.isArray(existingDeleted[0]?.value)
+          ? (existingDeleted[0].value as string[])
+          : [];
+
+        if (!currentDeleted.includes(brandSlug)) {
+          currentDeleted.push(brandSlug);
+          if (existingDeleted[0]) {
+            await db
+              .update(siteSettings)
+              .set({ value: currentDeleted, updatedAt: new Date() })
+              .where(eq(siteSettings.key, "deleted_brand_slugs"));
+          } else {
+            await db.insert(siteSettings).values({
+              key: "deleted_brand_slugs",
+              value: currentDeleted,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[Admin Brand] DB deletion notice:", err);
+      }
+    }
+  }
+
+  invalidateAdminCache("brands");
+  return {
+    success: true,
+    slug: clean,
   };
 }
 
@@ -2566,18 +3667,23 @@ export async function getAdminBanners(
       throw new Error("DATABASE_UNAVAILABLE: Database connection is not available.");
     }
 
-    const [row] = await db
-      .select({
-        value: siteSettings.value,
-      })
-      .from(siteSettings)
-      .where(eq(siteSettings.key, "homepage_banners"))
-      .limit(1);
+    try {
+      const [row] = await db
+        .select({
+          value: siteSettings.value,
+        })
+        .from(siteSettings)
+        .where(eq(siteSettings.key, "homepage_banners"))
+        .limit(1);
 
-    if (row && Array.isArray(row.value) && row.value.length > 0) {
-      result = (row.value as AdminBannerItem[]).sort((a, b) => a.sortOrder - b.sortOrder);
-      if (!userOverride) setAdminCache(cacheKey, result);
-      return result;
+      if (row && Array.isArray(row.value) && row.value.length > 0) {
+        result = (row.value as AdminBannerItem[]).sort((a, b) => a.sortOrder - b.sortOrder);
+        if (!userOverride) setAdminCache(cacheKey, result);
+        return result;
+      }
+    } catch (err) {
+      if (!isExplicitDevOrTest()) throw err;
+      console.warn("[Admin Banners] DB read fallback:", err);
     }
 
     result = DEMO_ADMIN_BANNERS;

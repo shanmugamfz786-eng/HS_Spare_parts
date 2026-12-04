@@ -1,7 +1,12 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { NAVBAR_CATEGORIES, resolveCanonicalCategorySlug } from "@/lib/constants/navigation";
+import {
+  NAVBAR_CATEGORIES,
+  resolveCanonicalCategorySlug,
+  isSubcategoryDeleted,
+} from "@/lib/constants/navigation";
+import { getAdminCategories } from "@/features/admin/service";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
 import type { RawProductSearchParams } from "@/features/catalogue/schemas";
 import { ProductCard } from "@/components/catalogue/product-card";
@@ -35,10 +40,48 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const resolvedSearchParams = await searchParams;
 
   const canonicalSlug = resolveCanonicalCategorySlug(categorySlug);
-  const category = NAVBAR_CATEGORIES.find(
-    (c) => c.slug === categorySlug || c.slug === canonicalSlug
+  let category = NAVBAR_CATEGORIES.find(
+    (c) =>
+      c.slug.toLowerCase() === categorySlug.toLowerCase() ||
+      c.slug.toLowerCase() === canonicalSlug.toLowerCase() ||
+      resolveCanonicalCategorySlug(c.slug).toLowerCase() === canonicalSlug.toLowerCase()
   );
-  if (!category) {
+
+  const adminCats = await getAdminCategories(null, { allowPublic: true });
+  const match = adminCats.find(
+    (c) =>
+      c.slug.toLowerCase() === categorySlug.toLowerCase() ||
+      c.slug.toLowerCase() === canonicalSlug.toLowerCase() ||
+      resolveCanonicalCategorySlug(c.slug).toLowerCase() === canonicalSlug.toLowerCase()
+  );
+
+  if (match) {
+    const subMap = new Map<string, { name: string; slug: string }>();
+    for (const s of (category?.subcategories || [])) {
+      if (!isSubcategoryDeleted(match.slug, s.slug)) {
+        subMap.set(s.slug.toLowerCase(), s);
+      }
+    }
+    for (const s of (match.subcategories || [])) {
+      if (!isSubcategoryDeleted(match.slug, s.slug)) {
+        subMap.set(s.slug.toLowerCase(), s);
+      }
+    }
+    const combinedSubs = Array.from(subMap.values());
+    combinedSubs.sort((a, b) => {
+      if (a.name.toLowerCase() === "others") return 1;
+      if (b.name.toLowerCase() === "others") return -1;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    });
+
+    category = {
+      id: match.id || match.slug,
+      name: match.name,
+      slug: match.slug,
+      href: `/categories/${match.slug}`,
+      subcategories: combinedSubs,
+    };
+  } else if (!category) {
     notFound();
   }
 

@@ -1,6 +1,13 @@
 import React from "react";
 import Link from "next/link";
-import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
+import {
+  NAVBAR_CATEGORIES,
+  ensureStockClearanceAtEnd,
+  resolveCanonicalCategorySlug,
+  isCategoryDeleted,
+  isSubcategoryDeleted,
+} from "@/lib/constants/navigation";
+import { getAdminCategories } from "@/features/admin/service";
 import { Sparkles, ArrowRight } from "lucide-react";
 
 export const metadata = {
@@ -8,7 +15,59 @@ export const metadata = {
   description: "Browse all automotive categories for passenger vehicles in India.",
 };
 
-export default function CategoriesPage() {
+export default async function CategoriesPage() {
+  const adminCats = await getAdminCategories(null, { allowPublic: true });
+
+  // Live categories & ensure Stock Clearance is last
+  const categories = ensureStockClearanceAtEnd(
+    adminCats
+      .filter(
+        (c) =>
+          c.isTopNav &&
+          !isCategoryDeleted(c.slug) &&
+          !isCategoryDeleted(resolveCanonicalCategorySlug(c.slug)) &&
+          !isCategoryDeleted(c.name)
+      )
+      .map((c) => {
+        const canonical = resolveCanonicalCategorySlug(c.slug).toLowerCase();
+        const navMatch = NAVBAR_CATEGORIES.find(
+          (n) =>
+            n.slug.toLowerCase() === c.slug.toLowerCase() ||
+            resolveCanonicalCategorySlug(n.slug).toLowerCase() === canonical
+        );
+
+        const subMap = new Map<string, { name: string; slug: string }>();
+        for (const s of (c.subcategories || [])) {
+          if (!isSubcategoryDeleted(c.slug, s.slug) && !isSubcategoryDeleted(canonical, s.slug)) {
+            subMap.set(s.slug.toLowerCase(), s);
+          }
+        }
+        for (const s of (navMatch?.subcategories || [])) {
+          if (!isSubcategoryDeleted(c.slug, s.slug) && !isSubcategoryDeleted(canonical, s.slug)) {
+            if (!subMap.has(s.slug.toLowerCase())) {
+              subMap.set(s.slug.toLowerCase(), s);
+            }
+          }
+        }
+        const combinedSubs = Array.from(subMap.values());
+        combinedSubs.sort((a, b) => {
+          if (a.name.toLowerCase() === "others") return 1;
+          if (b.name.toLowerCase() === "others") return -1;
+          return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+        });
+
+        return {
+          id: c.id || c.slug,
+          name: c.name,
+          slug: c.slug,
+          href: navMatch?.href || `/categories/${c.slug}`,
+          description: c.description || `${c.name} automotive replacement parts.`,
+          subcategories: combinedSubs,
+          isDirectLink: navMatch?.isDirectLink,
+        };
+      })
+  );
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <div className="mb-10">
@@ -24,7 +83,7 @@ export default function CategoriesPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-        {NAVBAR_CATEGORIES.map((cat) => {
+        {categories.map((cat) => {
           if (cat.isDirectLink) {
             return (
               <div

@@ -202,11 +202,11 @@ export function getInMemoryBrandById(id: string): DemoBrandState | undefined {
     if (b.slug === id || b.name.toLowerCase() === id.toLowerCase()) return b;
   }
   if (id === "brand-1") {
-    const b = inMemoryBrands.get("brand-maruti-suzuki") || inMemoryBrands.get("brand-maruti-genuine") || inMemoryBrands.get("brand-bosch");
+    const b = inMemoryBrands.get("brand-maruti-suzuki") || inMemoryBrands.get("brand-maruti-genuine") || inMemoryBrands.get("brand-tata-motors");
     return b ? { ...b, id: "brand-1" } : undefined;
   }
   if (id === "brand-2") {
-    const b = inMemoryBrands.get("brand-hyundai") || inMemoryBrands.get("brand-hyundai-mobis") || inMemoryBrands.get("brand-denso");
+    const b = inMemoryBrands.get("brand-tata-motors") || inMemoryBrands.get("brand-tata-genuine") || inMemoryBrands.get("brand-mahindra");
     return b ? { ...b, id: "brand-2" } : undefined;
   }
   return undefined;
@@ -221,6 +221,18 @@ export function setInMemoryBrand(id: string, brand: DemoBrandState): void {
     inMemoryBrands.set("brand-hyundai", { ...brand, id: "brand-hyundai", name: "Hyundai" });
     inMemoryBrands.set("brand-hyundai-mobis", { ...brand, id: "brand-hyundai-mobis" });
   }
+}
+
+export function deleteInMemoryBrand(idOrSlug: string): boolean {
+  const clean = idOrSlug.trim().toLowerCase();
+  let found = false;
+  for (const [key, b] of inMemoryBrands.entries()) {
+    if (key.toLowerCase() === clean || b.id.toLowerCase() === clean || b.slug.toLowerCase() === clean) {
+      inMemoryBrands.delete(key);
+      found = true;
+    }
+  }
+  return found;
 }
 
 export function getInMemoryBanners(): DemoBannerState[] {

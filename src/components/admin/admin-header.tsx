@@ -18,7 +18,7 @@ export function AdminHeader({ user, onOpenSidebar }: AdminHeaderProps) {
 
   const handleLogout = async () => {
     await logoutAction();
-    router.push("/admin/login");
+    router.push("/account");
     router.refresh();
   };
 
@@ -28,7 +28,7 @@ export function AdminHeader({ user, onOpenSidebar }: AdminHeaderProps) {
     if (path.includes("/edit")) return "Edit Product";
     if (path.startsWith("/admin/products")) return "Product Catalogue";
     if (path.startsWith("/admin/inventory")) return "Product Catalogue";
-    if (path.startsWith("/admin/categories")) return "Brands & Categories";
+    if (path.startsWith("/admin/categories")) return "Category Management";
     if (path.startsWith("/admin/brands")) return "Brands & Categories";
     if (path.startsWith("/admin/orders/")) return "Order Details";
     if (path.startsWith("/admin/orders")) return "Orders & Fulfillment";

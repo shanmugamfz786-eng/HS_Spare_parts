@@ -1,17 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  FileText,
-  ShieldCheck,
-  Car,
-  Truck,
-  MessageSquare,
-  CheckCircle2,
-  AlertCircle,
-} from "lucide-react";
-import { ProductReviews } from "@/components/reviews/product-reviews";
-import { STORE_POLICY_CONFIG } from "@/lib/constants/store-config";
+import { FileText, ShieldCheck, Car, Wrench } from "lucide-react";
 import type { ProductDetailDTO } from "@/features/catalogue/schemas";
 
 interface ProductTabsProps {
@@ -19,240 +9,231 @@ interface ProductTabsProps {
 }
 
 export function ProductTabs({ product }: ProductTabsProps) {
-  const [activeTab, setActiveTab] = useState<
-    "description" | "specifications" | "fitment" | "condition" | "shipping" | "reviews"
-  >("description");
+  const [activeTab, setActiveTab] = useState<"specifications" | "description">(
+    product.specifications.length > 0 ? "specifications" : "description"
+  );
 
-  const isUsed = product.condition === "used";
+  const hasDescription = Boolean(product.description?.trim());
+  const hasSpecs = product.specifications && product.specifications.length > 0;
+  const hasFitments = product.fitments && product.fitments.length > 0;
 
-  const tabs = [
-    { id: "description" as const, label: "Description", icon: FileText },
-    ...(isUsed
-      ? [
-          {
-            id: "condition" as const,
-            label: "Condition & Inspection",
-            icon: AlertCircle,
-          },
-        ]
-      : []),
-    { id: "specifications" as const, label: "Specifications", icon: ShieldCheck },
-    { id: "fitment" as const, label: "Vehicle Fitment", icon: Car },
-    { id: "shipping" as const, label: "Shipping & Returns", icon: Truck },
-    { id: "reviews" as const, label: "Customer Reviews", icon: MessageSquare },
-  ];
+  // Compile active non-empty specifications list
+  const specItems: Array<{ label: string; value: string }> = [];
+
+  if (product.brandName && product.brandName !== "Unknown Brand") {
+    specItems.push({ label: "Brand / Manufacturer", value: product.brandName });
+  }
+
+  if (product.categoryName && product.categoryName !== "General") {
+    specItems.push({ label: "Category", value: product.categoryName });
+  }
+
+  if (product.subcategoryId) {
+    const cleanSub = product.subcategoryId
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    specItems.push({ label: "Subcategory", value: cleanSub });
+  }
+
+  if (product.carModel) {
+    const fullCar = `${product.brandName || ""} ${product.carModel}${
+      product.carVariant ? ` (${product.carVariant})` : ""
+    }`.trim();
+    specItems.push({ label: "Car Model & Variant", value: fullCar });
+  }
+
+  if (product.yearFrom) {
+    const years = `${product.yearFrom}${
+      product.yearTo ? ` – ${product.yearTo}` : " Onwards"
+    }`;
+    specItems.push({ label: "Compatible Years", value: years });
+  }
+
+  if (product.fuelType) {
+    specItems.push({ label: "Fuel Type", value: product.fuelType });
+  }
+
+  if (product.transmission) {
+    specItems.push({ label: "Transmission", value: product.transmission });
+  }
+
+  if (product.engineCapacity) {
+    specItems.push({ label: "Engine Capacity", value: product.engineCapacity });
+  }
+
+  if (product.partPlacement) {
+    specItems.push({ label: "Fitting Position / Placement", value: product.partPlacement });
+  }
+
+  if (product.oemNumber) {
+    specItems.push({ label: "OEM Part Number", value: product.oemNumber });
+  }
+
+  if (product.dimensions) {
+    specItems.push({ label: "Technical Dimensions / Size", value: product.dimensions });
+  }
+
+  if (product.colour) {
+    specItems.push({ label: "Colour / Finish", value: product.colour });
+  }
+
+  if (product.condition) {
+    const condLabel = product.condition === "new" ? "Brand New" : "Used / Pre-Owned";
+    const grade = product.conditionGrade ? ` (Grade ${product.conditionGrade})` : "";
+    specItems.push({ label: "Condition", value: `${condLabel}${grade}` });
+  }
+
+  if (product.conditionNotes) {
+    specItems.push({ label: "Condition Notes", value: product.conditionNotes });
+  }
+
+  // Also include any extra specifications not already covered
+  if (product.specifications && product.specifications.length > 0) {
+    const existingLabels = new Set(specItems.map((s) => s.label.toLowerCase()));
+    for (const s of product.specifications) {
+      const sNameLower = s.name.toLowerCase();
+      if (
+        !existingLabels.has(sNameLower) &&
+        !sNameLower.includes("condition") &&
+        !existingLabels.has(s.name)
+      ) {
+        specItems.push({ label: s.name, value: s.value });
+      }
+    }
+  }
 
   return (
     <div className="rounded-2xl bg-white border border-gray-200/90 shadow-sm overflow-hidden">
-      {/* Tabs Bar */}
+      {/* Tabs Header */}
       <div className="flex items-center gap-1 border-b border-gray-200/90 bg-[#F8F9FA] px-4 pt-3 overflow-x-auto scrollbar-thin">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap focus-visible:outline-none ${
-                isActive
-                  ? "border-ember text-ember bg-white rounded-t-xl shadow-xs"
-                  : "border-transparent text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 rounded-t-xl"
+        {specItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("specifications")}
+            className={`inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === "specifications"
+                ? "border-ember text-ember bg-white rounded-t-xl shadow-xs"
+                : "border-transparent text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 rounded-t-xl"
+            }`}
+          >
+            <ShieldCheck
+              className={`w-4 h-4 ${
+                activeTab === "specifications" ? "text-ember" : "text-gray-400"
               }`}
-            >
-              <Icon className={`w-4 h-4 ${isActive ? "text-ember" : "text-gray-400"}`} />
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
+            />
+            <span>Specifications &amp; Compatibility</span>
+          </button>
+        )}
+
+        {hasDescription && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("description")}
+            className={`inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === "description"
+                ? "border-ember text-ember bg-white rounded-t-xl shadow-xs"
+                : "border-transparent text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 rounded-t-xl"
+            }`}
+          >
+            <FileText
+              className={`w-4 h-4 ${
+                activeTab === "description" ? "text-ember" : "text-gray-400"
+              }`}
+            />
+            <span>Description</span>
+          </button>
+        )}
       </div>
 
       {/* Tab Panels */}
       <div className="p-6 sm:p-8">
-        {/* 1. Description Tab */}
-        {activeTab === "description" && (
-          <div className="space-y-4">
-            <h3 className="text-base font-bold text-gray-900">
-              Product Overview &amp; Engineering Specifications
-            </h3>
-            {product.description ? (
-              <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
-                {product.description}
-              </p>
-            ) : (
-              <p className="text-xs text-gray-500 italic">
-                Precision OEM replacement component manufactured according to automotive industrial tolerances.
-              </p>
-            )}
-
-            <div className="mt-6 pt-6 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-gray-600">
-              <div className="p-4 rounded-xl bg-[#F8F9FA] border border-gray-100">
-                <span className="font-bold text-gray-900 block mb-1">Manufacturer</span>
-                <span>{product.brandName}</span>
-              </div>
-              <div className="p-4 rounded-xl bg-[#F8F9FA] border border-gray-100">
-                <span className="font-bold text-gray-900 block mb-1">Part SKU Code</span>
-                <span className="font-mono">{product.sku}</span>
-              </div>
-              <div className="p-4 rounded-xl bg-[#F8F9FA] border border-gray-100">
-                <span className="font-bold text-gray-900 block mb-1">Catalogue Subsystem</span>
-                <span>{product.categoryName}</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Pre-Owned Condition & Inspection Tab */}
-        {activeTab === "condition" && (
+        {/* Specifications Tab */}
+        {activeTab === "specifications" && specItems.length > 0 && (
           <div className="space-y-6">
             <div>
               <h3 className="text-base font-bold text-gray-900 mb-1">
-                Pre-Owned Part Inspection &amp; Wear Disclosures
+                Vehicle Specifications &amp; Compatibility Details
               </h3>
               <p className="text-xs text-gray-500">
-                Transparent condition report recorded by our catalogue inspection team prior to listing.
+                Verified replacement parameters and specifications for this component.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-200">
-                <span className="text-xs font-bold text-amber-900 block mb-1.5">Condition Assessment</span>
-                <p className="text-xs text-gray-700 leading-relaxed">
-                  {product.conditionNotes || "No intake assessment notes recorded."}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-200">
-                <span className="text-xs font-bold text-amber-900 block mb-1.5">Visible Wear or Cosmetic Disclosures</span>
-                <p className="text-xs text-gray-700 leading-relaxed">
-                  {product.visibleWearOrDefects || "No visible cosmetic defects recorded."}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-gray-50 border border-gray-200">
-                <span className="text-xs font-bold text-gray-900 block mb-1.5">Verification &amp; Bench Testing</span>
-                <p className="text-xs text-gray-700 leading-relaxed">
-                  {product.testedStatus || "Testing status not recorded for this component."}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-gray-50 border border-gray-200">
-                <span className="text-xs font-bold text-gray-900 block mb-1.5">Warranty &amp; Replacement Terms</span>
-                <p className="text-xs text-gray-700 leading-relaxed">
-                  {product.warrantyDetails || "Standard terms apply (no supplemental store warranty configured)."}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 2. Specifications Tab */}
-        {activeTab === "specifications" && (
-          <div className="space-y-4">
-            <h3 className="text-base font-bold text-gray-900">
-              Technical &amp; Material Specifications
-            </h3>
-            {product.specifications.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-gray-200 bg-gray-50 text-gray-500 uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4 rounded-l-lg">Specification Property</th>
-                      <th className="py-3 px-4 rounded-r-lg">Engineering Value / Standard</th>
+            <div className="overflow-x-auto border border-gray-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 uppercase text-[10px] tracking-wider font-bold">
+                    <th className="py-3 px-4 w-1/3">Property</th>
+                    <th className="py-3 px-4 w-2/3">Specification Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {specItems.map((spec, i) => (
+                    <tr
+                      key={i}
+                      className={i % 2 === 0 ? "bg-white" : "bg-[#F8F9FA]/50 hover:bg-gray-50"}
+                    >
+                      <td className="py-3 px-4 font-semibold text-gray-700">
+                        {spec.label}
+                      </td>
+                      <td className="py-3 px-4 text-gray-900 font-medium">
+                        {spec.value}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {product.specifications.map((spec, i) => (
-                      <tr key={i} className="hover:bg-gray-50 transition-colors">
-                        <td className="py-3 px-4 font-semibold text-gray-800">{spec.name}</td>
-                        <td className="py-3 px-4 text-gray-600">{spec.value}</td>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Vehicle Compatibility Records if defined */}
+            {hasFitments && (
+              <div className="pt-4 border-t border-gray-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 mb-3 flex items-center gap-1.5">
+                  <Car className="w-3.5 h-3.5 text-ember" />
+                  <span>Compatible Vehicle Models</span>
+                </h4>
+                <div className="overflow-x-auto border border-gray-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 uppercase text-[10px] tracking-wider font-bold">
+                        <th className="py-2.5 px-4">Make &amp; Model</th>
+                        <th className="py-2.5 px-4">Years</th>
+                        <th className="py-2.5 px-4">Variant / Notes</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {product.fitments.map((fit, idx) => (
+                        <tr key={idx} className="hover:bg-gray-50">
+                          <td className="py-2.5 px-4 font-bold text-gray-900">
+                            {fit.makeName} {fit.modelName}
+                          </td>
+                          <td className="py-2.5 px-4 text-gray-600">
+                            {fit.yearStart
+                              ? `${fit.yearStart} – ${fit.yearEnd || "Present"}`
+                              : "All Years"}
+                          </td>
+                          <td className="py-2.5 px-4 text-gray-600">
+                            {[fit.variantGeneration, fit.notes].filter(Boolean).join(" • ") || "Direct Fit"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            ) : (
-              <p className="text-xs text-gray-500 italic">
-                Standard manufacturer dimensions and tolerance specifications apply.
-              </p>
             )}
           </div>
         )}
 
-        {/* 3. Vehicle Fitment Tab */}
-        {activeTab === "fitment" && (
+        {/* Description Tab */}
+        {activeTab === "description" && hasDescription && (
           <div className="space-y-4">
             <h3 className="text-base font-bold text-gray-900">
-              Vehicle Fitment Compatibility
+              Product Description
             </h3>
-            {product.fitments.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-gray-200 bg-gray-50 text-gray-500 uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4 rounded-l-lg">Make &amp; Model</th>
-                      <th className="py-3 px-4">Years</th>
-                      <th className="py-3 px-4">Engine / Variant</th>
-                      <th className="py-3 px-4 rounded-r-lg">Position / Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {product.fitments.map((fit, idx) => (
-                      <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                        <td className="py-3 px-4 font-bold text-gray-900">
-                          {fit.makeName} {fit.modelName}
-                        </td>
-                        <td className="py-3 px-4 text-gray-600">
-                          {fit.yearStart ? `${fit.yearStart} – ${fit.yearEnd || "Present"}` : "All Years"}
-                        </td>
-                        <td className="py-3 px-4 text-gray-600">{fit.variantEngine || "All Variants"}</td>
-                        <td className="py-3 px-4 text-gray-600">{fit.notes || "Direct Bolt-on Replacement"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="text-xs text-gray-500">
-                Universal application across catalogued engine codes. Please check OEM part reference or consult our specialist desk.
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* 4. Shipping & Returns Tab */}
-        {activeTab === "shipping" && (
-          <div className="space-y-6">
-            <h3 className="text-base font-bold text-gray-900">
-              Shipping Guidelines &amp; Return Policy (Provisional)
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-gray-600 leading-relaxed">
-              <div className="p-5 rounded-xl bg-[#F8F9FA] border border-gray-200">
-                <h4 className="font-bold text-gray-900 mb-2 flex items-center gap-1.5 text-sm">
-                  <CheckCircle2 className="w-4 h-4 text-green-600" />
-                  <span>Pan-India Courier Network</span>
-                </h4>
-                <p>
-                  {STORE_POLICY_CONFIG.shippingClaim}. Packaging standards designed to protect fragile lighting and mechanical components in transit.
-                </p>
-              </div>
-              <div className="p-5 rounded-xl bg-[#F8F9FA] border border-gray-200">
-                <h4 className="font-bold text-gray-900 mb-2 flex items-center gap-1.5 text-sm">
-                  <CheckCircle2 className="w-4 h-4 text-green-600" />
-                  <span>{STORE_POLICY_CONFIG.returnWindowDays}-Day Return Policy (Provisional)</span>
-                </h4>
-                <p>
-                  {STORE_POLICY_CONFIG.returnPolicyNote}. Eligible for uninstalled parts returned in their original packaging.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 5. Customer Reviews Tab */}
-        {activeTab === "reviews" && (
-          <div id="customer-reviews" className="space-y-6">
-            <ProductReviews productId={product.id} />
+            <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+              {product.description}
+            </p>
           </div>
         )}
       </div>

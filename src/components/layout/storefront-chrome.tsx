@@ -7,9 +7,9 @@ import { Footer } from "./footer";
 
 export function StorefrontChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAdminRoute = pathname?.startsWith("/admin");
+  const isPortalRoute = pathname?.startsWith("/admin") || pathname?.startsWith("/vendor");
 
-  if (isAdminRoute) {
+  if (isPortalRoute) {
     return <div className="min-h-screen flex flex-col flex-1">{children}</div>;
   }
 

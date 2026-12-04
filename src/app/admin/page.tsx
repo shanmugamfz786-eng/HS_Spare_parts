@@ -25,6 +25,8 @@ import { formatMoney } from "@/lib/money";
 import { DEMO_FEATURED_PRODUCTS } from "@/lib/constants/demo-catalog";
 import { getFromAdminCache, setAdminCache } from "@/features/admin/service";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Admin Dashboard — HS Spare Parts",
   description: "Executive operations dashboard, inventory management, and business overview.",
@@ -127,7 +129,7 @@ export default async function AdminDashboardPage() {
         db
           .select({ val: count() })
           .from(inventory)
-          .where(drizzleSql`${inventory.quantityOnHand} > 0 AND ${inventory.quantityOnHand} <= 5`),
+          .where(drizzleSql`${inventory.quantityOnHand} > 0 AND ${inventory.quantityOnHand} <= ${inventory.reorderLevel}`),
         db
           .select({ val: count() })
           .from(inventory)
@@ -159,7 +161,7 @@ export default async function AdminDashboardPage() {
           })
           .from(products)
           .innerJoin(inventory, eq(products.id, inventory.productId))
-          .where(drizzleSql`${inventory.quantityOnHand} <= 5`)
+          .where(drizzleSql`${inventory.quantityOnHand} <= ${inventory.reorderLevel}`)
           .orderBy(asc(inventory.quantityOnHand))
           .limit(6),
       ]);
@@ -184,24 +186,8 @@ export default async function AdminDashboardPage() {
         lowStockProducts,
       });
     } catch (err) {
-      console.error("[Admin Dashboard] Query error:", err);
+      console.warn("[Admin Dashboard] Query fallback:", err);
     }
-  }
-
-  if (
-    totalProducts === 0 &&
-    (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENABLE_DEMO_CATALOG === "true")
-  ) {
-    totalProducts = DEMO_FEATURED_PRODUCTS.length;
-    lowStockCount = 2;
-    lowStockProducts = DEMO_FEATURED_PRODUCTS.slice(0, 4).map((p) => ({
-      id: p.id,
-      name: p.name,
-      sku: p.sku,
-      quantityOnHand: 2,
-      priceMinor: p.priceMinor,
-      currency: "INR",
-    }));
   }
 
   return (
@@ -439,7 +425,7 @@ export default async function AdminDashboardPage() {
                   <CheckCircle2 className="w-9 h-9 mx-auto text-emerald-500 stroke-1 mb-2" />
                   <p className="text-xs font-bold text-gray-800">All inventory levels are healthy</p>
                   <p className="text-[11px] text-gray-400 mt-0.5">
-                    Products with stock quantity &le; 5 units will be flagged here automatically.
+                    Products at or below their Stock Alert threshold will be flagged here automatically.
                   </p>
                 </div>
               ) : (
@@ -457,7 +443,12 @@ export default async function AdminDashboardPage() {
                       {lowStockProducts.map((prod) => (
                         <tr key={prod.id} className="hover:bg-gray-50/70 transition-colors">
                           <td className="py-3 font-semibold text-gray-900 max-w-[170px] truncate">
-                            {prod.name}
+                            <Link
+                              href={`/admin/products/${prod.id}/edit`}
+                              className="hover:text-ember transition-colors"
+                            >
+                              {prod.name}
+                            </Link>
                           </td>
                           <td className="py-3 font-mono text-[11px] text-gray-500">{prod.sku}</td>
                           <td className="py-3 text-center font-bold text-gray-900">

@@ -60,11 +60,11 @@ describe("Phase Final: Catalogue Taxonomy & Indian Passenger Car Fitment", () =>
     });
 
     it("should correctly resolve legacy slug aliases to canonical category slugs", () => {
-      expect(resolveCanonicalCategorySlug("brake")).toBe("brake-system");
-      expect(resolveCanonicalCategorySlug("transmission")).toBe("clutch-transmission");
-      expect(resolveCanonicalCategorySlug("hvac")).toBe("cooling-system");
-      expect(resolveCanonicalCategorySlug("electrical")).toBe("electrical-parts");
-      expect(resolveCanonicalCategorySlug("body-parts")).toBe("body-exterior");
+      expect(resolveCanonicalCategorySlug("brake-system")).toBe("brake");
+      expect(resolveCanonicalCategorySlug("clutch-transmission")).toBe("transmission");
+      expect(resolveCanonicalCategorySlug("cooling-system")).toBe("hvac");
+      expect(resolveCanonicalCategorySlug("electrical-parts")).toBe("electrical");
+      expect(resolveCanonicalCategorySlug("body-exterior")).toBe("body-parts");
       expect(resolveCanonicalCategorySlug("unknown-category")).toBe("unknown-category");
     });
   });
@@ -72,13 +72,16 @@ describe("Phase Final: Catalogue Taxonomy & Indian Passenger Car Fitment", () =>
   describe("2. Master Brands & SKU Code Generator", () => {
     it("should include key aftermarket brands and OEM manufacturer brands", () => {
       const brandNames = APPROVED_BRANDS.map((b) => b.name);
-      expect(brandNames).toContain("Bosch");
-      expect(brandNames).toContain("Brembo");
-      expect(brandNames).toContain("Valeo");
-      expect(brandNames).toContain("DENSO");
+      expect(brandNames).toContain("Maruti Suzuki");
+      expect(brandNames).toContain("Tata Motors");
+      expect(brandNames).toContain("Mahindra");
+      expect(brandNames).toContain("Uno Minda");
+      expect(brandNames).toContain("Lumax");
+      expect(brandNames).toContain("TVS Girling");
+      expect(brandNames).toContain("Motherson");
       expect(brandNames).toContain("Maruti Suzuki Genuine");
-      expect(brandNames).toContain("Hyundai Mobis");
       expect(brandNames).toContain("Tata Genuine Parts");
+      expect(brandNames).toContain("Mahindra Genuine Parts");
     });
 
     it("should have unique 3-letter brand codes", () => {
@@ -100,8 +103,8 @@ describe("Phase Final: Catalogue Taxonomy & Indian Passenger Car Fitment", () =>
     });
 
     it("should handle legacy aliases when generating SKU", () => {
-      const sku = generateStandardSku("brake", "Brembo", 5);
-      expect(sku).toBe("BRK-BRE-0005");
+      const sku = generateStandardSku("brake", "Uno Minda", 5);
+      expect(sku).toBe("BRA-MIN-0005");
     });
   });
 

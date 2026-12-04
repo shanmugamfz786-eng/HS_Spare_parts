@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useTransition } from "react";
+import React, { useState, useTransition } from "react";
 import Link from "next/link";
-import { ShieldCheck, ArrowRight, RotateCcw, AlertCircle, Trash2, Loader2, Truck } from "lucide-react";
+import { ShieldCheck, ArrowRight, RotateCcw, AlertCircle, Trash2, Loader2, Truck, X } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import type { CartDTO } from "@/features/cart/schemas";
 
@@ -13,14 +13,14 @@ interface CartSummaryProps {
 
 export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
   const [isPending, startTransition] = useTransition();
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const hasOutOfStockItems = cart.items.some((i) => !i.inStock);
 
-  const handleClear = () => {
-    if (confirm("Are you sure you want to remove all items from your cart?")) {
-      startTransition(async () => {
-        await onClearCart();
-      });
-    }
+  const handleConfirmClear = () => {
+    startTransition(async () => {
+      await onClearCart();
+      setShowClearConfirm(false);
+    });
   };
 
   return (
@@ -29,9 +29,9 @@ export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
         <h2 className="text-base font-bold text-gray-900">Order Summary</h2>
         <button
           type="button"
-          onClick={handleClear}
+          onClick={() => setShowClearConfirm(true)}
           disabled={isPending || cart.items.length === 0}
-          className="text-xs text-gray-400 hover:text-red-500 inline-flex items-center gap-1 transition-colors disabled:opacity-40"
+          className="text-xs text-gray-400 hover:text-red-500 inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
           title="Clear entire cart"
         >
           {isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
@@ -121,6 +121,51 @@ export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
           <span>10-Day Returns on Uninstalled Spares</span>
         </div>
       </div>
+
+      {/* Clear Cart Confirmation Popup */}
+      {showClearConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-2xl max-w-sm w-full overflow-hidden">
+            <div className="px-5 py-4 bg-[#090D18] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-red-400" />
+                <h3 className="text-sm font-black">Empty Shopping Cart?</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-gray-600 leading-relaxed">
+                This will remove all <strong className="text-gray-900">{cart.totalQuantity} item(s)</strong> from your shopping cart. You can always add them back later.
+              </p>
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => setShowClearConfirm(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleConfirmClear}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Yes, Empty Cart</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

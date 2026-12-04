@@ -32,6 +32,7 @@ export const CLOUDINARY_FOLDERS = {
   categories: "hs-spare-parts/categories",
   brands: "hs-spare-parts/brands",
   banners: "hs-spare-parts/banners",
+  vendorDocuments: "hs-spare-parts/vendor-documents-private",
 } as const;
 
 export type CloudinaryFolder = (typeof CLOUDINARY_FOLDERS)[keyof typeof CLOUDINARY_FOLDERS];
@@ -80,6 +81,10 @@ export function isValidBrandAssetPublicId(publicId: unknown): publicId is string
 
 export function isValidBannerAssetPublicId(publicId: unknown): publicId is string {
   return isValidAssetPublicId(publicId, CLOUDINARY_FOLDERS.banners);
+}
+
+export function isValidVendorDocumentAssetPublicId(publicId: unknown): publicId is string {
+  return isValidAssetPublicId(publicId, CLOUDINARY_FOLDERS.vendorDocuments);
 }
 
 /**

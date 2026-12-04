@@ -41,7 +41,9 @@ export async function getCustomerProfileAction(): Promise<AccountActionResult<Cu
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to retrieve profile.";
     const isUnauth = message.startsWith("UNAUTHENTICATED");
-    console.error("[AccountAction] getProfile error:", error);
+    if (!isUnauth) {
+      console.warn("[AccountAction] getProfile fallback:", error);
+    }
     return { success: false, error: message, isUnauthenticated: isUnauth };
   }
 }

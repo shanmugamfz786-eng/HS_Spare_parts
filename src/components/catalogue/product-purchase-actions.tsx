@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ShoppingCart,
@@ -137,7 +138,17 @@ export function ProductPurchaseActions({
           ) : (
             <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
           )}
-          <span className="leading-relaxed">{notification.message}</span>
+          <div className="flex-1 flex items-center justify-between gap-2">
+            <span className="leading-relaxed">{notification.message}</span>
+            {notification.type === "success" && (
+              <Link
+                href="/cart"
+                className="font-bold text-green-800 hover:underline whitespace-nowrap"
+              >
+                View Cart →
+              </Link>
+            )}
+          </div>
         </div>
       )}
 

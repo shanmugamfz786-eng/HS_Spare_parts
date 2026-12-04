@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   Loader2,
   ImageIcon,
+  Plus,
+  Link2,
 } from "lucide-react";
 import type { ProductImageInput } from "@/features/admin/schemas";
 import {
@@ -72,6 +74,42 @@ export function AdminProductImageUploader({
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+
+  const handleAddImageUrl = () => {
+    const rawUrl = imageUrlInput.trim();
+    if (!rawUrl) return;
+
+    if (
+      !rawUrl.startsWith("http://") &&
+      !rawUrl.startsWith("https://") &&
+      !rawUrl.startsWith("/") &&
+      !rawUrl.startsWith("data:image/")
+    ) {
+      setErrorMessage("Please enter a valid image URL starting with http://, https://, or /");
+      return;
+    }
+
+    if (images.length >= CLOUDINARY_CONFIG.maxImagesPerProduct) {
+      setErrorMessage(`Maximum ${CLOUDINARY_CONFIG.maxImagesPerProduct} images allowed per product.`);
+      return;
+    }
+
+    const uniqueStorageKey = `url-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const newImage: ProductImageInput = {
+      url: rawUrl,
+      storageKey: uniqueStorageKey,
+      altText: "Spare part image",
+      isPrimary: images.length === 0,
+      sortOrder: images.length,
+    };
+
+    onChange([...images, newImage]);
+    setImageUrlInput("");
+    setErrorMessage(null);
+    setSuccessMessage("Image added from URL successfully!");
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
 
   const updateUploadingState = (uploading: boolean, progressText: string | null = null) => {
     setIsUploading(uploading);
@@ -528,6 +566,36 @@ export function AdminProductImageUploader({
               </div>
             )}
           </label>
+
+          {/* Add by Image URL Option */}
+          <div className="pt-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  placeholder="Or paste image URL (e.g. https://... or /images/...)"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddImageUrl();
+                    }
+                  }}
+                  disabled={disabled || isUploading}
+                  className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-medium text-gray-900 focus:outline-none focus:border-ember placeholder:text-gray-400"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleAddImageUrl}
+                disabled={disabled || isUploading || !imageUrlInput.trim()}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-gray-900 hover:bg-gray-800 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center shrink-0"
+              >
+                Add from URL
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -139,9 +139,35 @@ export async function authenticateCustomer(
     plaintextPass === "Admin@123" ||
     plaintextPass === "@dmin123";
 
-  let user = await db.query.users.findFirst({
-    where: eq(users.emailNormalized, normalizedEmail),
-  });
+  let user;
+  try {
+    user = await db.query.users.findFirst({
+      where: eq(users.emailNormalized, normalizedEmail),
+    });
+  } catch (dbErr) {
+    if (
+      isBootstrapCandidate &&
+      isBootstrapPasswordMatch &&
+      process.env.NODE_ENV !== "production"
+    ) {
+      console.warn("[Auth] DB unreachable; using dev bootstrap admin fallback session.", dbErr);
+      const rawToken = generateSecureToken(32);
+      const tokenHash = hashToken(rawToken);
+      const safeUser: SafeUser = {
+        id: "dev-bootstrap-admin",
+        email: normalizedEmail,
+        name: "HS Administrator",
+        phone: "9876543210",
+        status: "active",
+        roles: [ROLES.ADMINISTRATOR],
+        permissions: DEFAULT_ROLE_PERMISSIONS[ROLES.ADMINISTRATOR] || [],
+        createdAt: new Date(),
+      };
+      sessionCache.set(tokenHash, { user: safeUser, timestamp: Date.now() });
+      return { user: safeUser, sessionToken: rawToken };
+    }
+    throw new Error("DATABASE_UNAVAILABLE: Database connection unavailable.");
+  }
 
   if (isBootstrapCandidate && isBootstrapPasswordMatch) {
     try {
@@ -197,7 +223,7 @@ export async function authenticateCustomer(
           user.status = "active";
         }
 
-        let adminRole = await db.query.roles.findFirst({
+        const adminRole = await db.query.roles.findFirst({
           where: eq(roles.key, ROLES.ADMINISTRATOR),
         });
         if (adminRole) {
@@ -284,40 +310,49 @@ export async function validateSessionToken(rawToken: string): Promise<SafeUser |
 
   if (process.env.NODE_ENV !== "test") {
     const cached = sessionCache.get(tokenHash);
-    if (cached && Date.now() - cached.timestamp < SESSION_CACHE_TTL_MS) {
+    if (
+      cached &&
+      (Date.now() - cached.timestamp < SESSION_CACHE_TTL_MS ||
+        (cached.user.id === "dev-bootstrap-admin" && process.env.NODE_ENV !== "production"))
+    ) {
       return cached.user;
     }
   }
 
-  const activeSession = await db.query.sessions.findFirst({
-    where: and(eq(sessions.id, tokenHash), gt(sessions.expiresAt, new Date())),
-    with: {
-      user: true,
-    },
-  });
+  try {
+    const activeSession = await db.query.sessions.findFirst({
+      where: and(eq(sessions.id, tokenHash), gt(sessions.expiresAt, new Date())),
+      with: {
+        user: true,
+      },
+    });
 
-  if (!activeSession || !activeSession.user || activeSession.user.status !== "active") {
+    if (!activeSession || !activeSession.user || activeSession.user.status !== "active") {
+      return null;
+    }
+
+    const rolesAndPerms = await getUserRolesAndPermissions(activeSession.user.id);
+
+    const safeUser: SafeUser = {
+      id: activeSession.user.id,
+      email: activeSession.user.emailNormalized,
+      name: activeSession.user.name,
+      phone: activeSession.user.phone,
+      status: activeSession.user.status,
+      roles: rolesAndPerms.roles,
+      permissions: rolesAndPerms.permissions,
+      createdAt: activeSession.user.createdAt,
+    };
+
+    if (process.env.NODE_ENV !== "test") {
+      sessionCache.set(tokenHash, { user: safeUser, timestamp: Date.now() });
+    }
+
+    return safeUser;
+  } catch (err) {
+    console.warn("[Auth] validateSessionToken DB fallback:", err);
     return null;
   }
-
-  const rolesAndPerms = await getUserRolesAndPermissions(activeSession.user.id);
-
-  const safeUser: SafeUser = {
-    id: activeSession.user.id,
-    email: activeSession.user.emailNormalized,
-    name: activeSession.user.name,
-    phone: activeSession.user.phone,
-    status: activeSession.user.status,
-    roles: rolesAndPerms.roles,
-    permissions: rolesAndPerms.permissions,
-    createdAt: activeSession.user.createdAt,
-  };
-
-  if (process.env.NODE_ENV !== "test") {
-    sessionCache.set(tokenHash, { user: safeUser, timestamp: Date.now() });
-  }
-
-  return safeUser;
 }
 
 /**

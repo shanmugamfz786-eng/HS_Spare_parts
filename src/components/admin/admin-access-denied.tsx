@@ -37,11 +37,11 @@ export function AdminAccessDenied({
 
         <div className="pt-2 flex flex-col gap-2">
           <Link
-            href="/account/profile"
+            href="/account"
             className="btn-primary py-2.5 px-4 text-xs font-bold rounded-xl flex items-center justify-center gap-2"
           >
             <Lock className="w-3.5 h-3.5" />
-            <span>Sign In via Profile Page</span>
+            <span>Sign In to Account</span>
           </Link>
           <Link
             href="/"

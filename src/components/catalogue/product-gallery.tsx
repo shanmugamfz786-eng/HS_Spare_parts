@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { ShieldCheck } from "lucide-react";
 import type { ProductImageDTO } from "@/features/catalogue/schemas";
 import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary-shared";
 
@@ -48,29 +47,6 @@ export function ProductGallery({
     <div className="flex flex-col gap-4">
       {/* Active Main Product Image */}
       <div className="bg-[#090D18] rounded-2xl border border-gray-800 p-4 sm:p-6 flex items-center justify-center min-h-[360px] sm:min-h-[440px] relative overflow-hidden shadow-md group">
-        {/* Top Badges */}
-        <div className="absolute top-4 left-4 z-10 flex flex-col gap-1.5 items-start">
-          {isOem ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 bg-emerald-950/80 backdrop-blur-md px-3 py-1 rounded-full border border-emerald-700/80 shadow">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>OEM Specification</span>
-            </span>
-          ) : (
-            <span className="text-xs font-semibold text-gray-300 bg-gray-900/80 backdrop-blur-md px-3 py-1 rounded-full border border-gray-700 shadow">
-              Aftermarket Component
-            </span>
-          )}
-
-          <span className="text-[10px] font-medium text-amber-300 bg-black/60 backdrop-blur-md px-2 py-0.5 rounded border border-amber-500/30">
-            Demo Catalogue View
-          </span>
-        </div>
-
-        {/* Brand Stamp */}
-        <div className="absolute top-4 right-4 z-10 text-[11px] font-mono text-gray-400 font-bold tracking-wider bg-black/50 px-2.5 py-1 rounded border border-gray-800">
-          {brandName} • {sku}
-        </div>
-
         {/* Main Image */}
         <div className="relative w-full h-[280px] sm:h-[360px] flex items-center justify-center">
           <Image

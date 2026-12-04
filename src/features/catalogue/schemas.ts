@@ -255,10 +255,22 @@ export interface ProductDetailDTO extends ProductCardDTO {
   testedStatus?: string | null;
   inspectionStatus?: "pending" | "inspected" | "failed" | null;
   warrantyDetails?: string | null;
+  returnable?: boolean | null;
+  returnWindowDays?: number | null;
   images: ProductImageDTO[];
   variants: ProductVariantDTO[];
   specifications: ProductSpecificationDTO[];
   fitments: VehicleFitmentDTO[];
+  carModel?: string | null;
+  carVariant?: string | null;
+  yearFrom?: number | null;
+  yearTo?: number | null;
+  fuelType?: string | null;
+  transmission?: string | null;
+  engineCapacity?: string | null;
+  partPlacement?: string | null;
+  dimensions?: string | null;
+  colour?: string | null;
 }
 
 export interface FacetItemDTO {

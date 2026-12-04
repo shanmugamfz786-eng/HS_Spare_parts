@@ -1,488 +1,647 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Package,
-  Search,
   Plus,
-  Edit2,
-  ExternalLink,
-  Tag,
-  CheckCircle2,
-  FileText,
-  HelpCircle,
-  Box,
+  Search,
   Filter,
-  X,
-  ShieldCheck,
+  ExternalLink,
+  Edit,
+  Trash2,
   AlertTriangle,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  X,
+  Tag,
+  FolderTree,
+  Boxes,
+  Wrench,
   ArrowUpDown,
   Car,
 } from "lucide-react";
-import type { AdminProductListItem } from "@/features/admin/service";
+import type { AdminProductListItem, AdminCategoryItem } from "@/features/admin/service";
+import { deleteAdminProductAction } from "@/features/admin/actions";
 import { formatMoney } from "@/lib/money";
 
 interface AdminProductsClientProps {
   initialProducts: AdminProductListItem[];
-  policyNotice?: React.ReactNode;
-  errorMsg?: string | null;
+  categories: AdminCategoryItem[];
 }
 
 export function AdminProductsClient({
   initialProducts,
-  policyNotice,
-  errorMsg,
+  categories,
 }: AdminProductsClientProps) {
-  const [products] = useState<AdminProductListItem[]>(initialProducts);
+  const router = useRouter();
+  const [products, setProducts] = useState<AdminProductListItem[]>(initialProducts);
+
+  useEffect(() => {
+    setProducts(initialProducts);
+  }, [initialProducts]);
+
+  // Filters State
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCondition, setSelectedCondition] = useState<string>("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [selectedStockFilter, setSelectedStockFilter] = useState<"all" | "out_of_stock" | "in_stock">("all");
+  const [sortBy, setSortBy] = useState<"name" | "price-asc" | "price-desc">("name");
 
-  // Computed counts
-  const totalCount = products.length;
-  const newCount = useMemo(() => products.filter((p) => p.condition === "new").length, [products]);
-  const usedCount = useMemo(() => products.filter((p) => p.condition === "used").length, [products]);
-  const draftCount = useMemo(() => products.filter((p) => p.status === "draft").length, [products]);
-  const unclassifiedCount = useMemo(
-    () => products.filter((p) => !p.condition || p.condition === "unclassified").length,
-    [products]
-  );
+  // Delete Modal State
+  const [productToDelete, setProductToDelete] = useState<AdminProductListItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Unique categories & brands for dropdown filters
-  const uniqueCategories = useMemo(() => {
-    const set = new Set<string>();
-    products.forEach((p) => {
-      if (p.categoryName) set.add(p.categoryName);
-    });
-    return Array.from(set).sort();
+  // Statistics
+  const stats = useMemo(() => {
+    const total = products.length;
+    const active = products.filter((p) => p.status === "active").length;
+    const used = products.filter((p) => p.condition === "used").length;
+    const newParts = products.filter((p) => p.condition === "new").length;
+    return { total, active, used, newParts };
   }, [products]);
 
-  // Filtered Products
+  const outOfStockProducts = useMemo(() => {
+    return products.filter((p) => (p.stockQuantity ?? 0) <= 0);
+  }, [products]);
+  const availableBrands = useMemo(() => {
+    const brandSet = new Set<string>();
+    for (const p of products) {
+      if (p.brandName) brandSet.add(p.brandName);
+    }
+    return Array.from(brandSet).sort();
+  }, [products]);
+
+  // Filtered and Sorted Products
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      // Search query filter
-      const q = searchQuery.toLowerCase().trim();
-      if (q) {
-        const matchesName = p.name.toLowerCase().includes(q);
-        const matchesSku = p.sku.toLowerCase().includes(q);
-        const matchesBrand = (p.brandName || "").toLowerCase().includes(q);
-        const matchesCat = (p.categoryName || "").toLowerCase().includes(q);
-        const matchesFitment = (p.fitmentHint || "").toLowerCase().includes(q);
-        if (!matchesName && !matchesSku && !matchesBrand && !matchesCat && !matchesFitment) {
+    return products
+      .filter((p) => {
+        // Search Filter
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase().trim();
+          const matches =
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            p.brandName.toLowerCase().includes(q) ||
+            p.categoryName.toLowerCase().includes(q) ||
+            (p.subcategoryId && p.subcategoryId.toLowerCase().includes(q)) ||
+            (p.fitmentHint && p.fitmentHint.toLowerCase().includes(q));
+          if (!matches) return false;
+        }
+
+        // Condition Filter
+        if (selectedCondition !== "all" && p.condition !== selectedCondition) {
           return false;
         }
-      }
 
-      // Condition filter
-      if (selectedCondition !== "all") {
-        if (selectedCondition === "new" && p.condition !== "new") return false;
-        if (selectedCondition === "used" && p.condition !== "used") return false;
-        if (
-          selectedCondition === "unclassified" &&
-          p.condition !== "unclassified" &&
-          p.condition
-        ) {
+        // Category Filter
+        if (selectedCategory !== "all") {
+          const pCatSlug = (p.categorySlug || p.categoryName).toLowerCase();
+          if (pCatSlug !== selectedCategory.toLowerCase()) return false;
+        }
+
+        // Status Filter
+        if (selectedStatus !== "all" && p.status !== selectedStatus) {
           return false;
         }
+
+        // Stock Filter
+        if (selectedStockFilter === "out_of_stock" && (p.stockQuantity ?? 0) > 0) {
+          return false;
+        }
+        if (selectedStockFilter === "in_stock" && (p.stockQuantity ?? 0) <= 0) {
+          return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "price-asc") return a.priceMinor - b.priceMinor;
+        if (sortBy === "price-desc") return b.priceMinor - a.priceMinor;
+        return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+      });
+  }, [products, searchQuery, selectedCondition, selectedCategory, selectedStatus, selectedStockFilter, sortBy]);
+
+  const handleConfirmDelete = async () => {
+    if (!productToDelete) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const res = await deleteAdminProductAction(productToDelete.id);
+      if (!res.success) {
+        setDeleteError(res.error || "Failed to delete product.");
+        return;
       }
 
-      // Status filter
-      if (selectedStatus !== "all") {
-        if (p.status !== selectedStatus) return false;
-      }
-
-      // Category filter
-      if (selectedCategory !== "all") {
-        if (p.categoryName !== selectedCategory) return false;
-      }
-
-      return true;
-    });
-  }, [products, searchQuery, selectedCondition, selectedCategory, selectedStatus]);
+      setProducts((prev) => prev.filter((p) => p.id !== productToDelete.id));
+      setActionSuccess(`Product "${productToDelete.name}" deleted successfully!`);
+      setTimeout(() => setActionSuccess(null), 5000);
+      setProductToDelete(null);
+      router.refresh();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : "Unexpected error deleting product.");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     selectedCondition !== "all" ||
     selectedCategory !== "all" ||
-    selectedStatus !== "all";
+    selectedStatus !== "all" ||
+    selectedStockFilter !== "all";
 
-  const clearFilters = () => {
+  const clearAllFilters = () => {
     setSearchQuery("");
     setSelectedCondition("all");
     setSelectedCategory("all");
     setSelectedStatus("all");
+    setSelectedStockFilter("all");
+    setSortBy("name");
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Policy Notice if provided */}
-      {policyNotice}
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-gray-200 shadow-2xs">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center text-ember shrink-0">
+              <Package className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                Products & Inventory
+              </h1>
+              <p className="text-xs sm:text-sm text-gray-500">
+                Browse, search, edit, and manage all automotive replacement spare parts.
+              </p>
+            </div>
+          </div>
+        </div>
 
-      {errorMsg && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-900 flex items-center gap-2">
-          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/products/new"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ember text-white text-xs font-bold hover:bg-ember/90 transition-all shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>Add New Product</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Success Alert */}
+      {actionSuccess && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{actionSuccess}</span>
         </div>
       )}
 
-      {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCondition("all");
-            setSelectedStatus("all");
-          }}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            selectedCondition === "all" && selectedStatus === "all"
-              ? "bg-white border-ember shadow-xs ring-1 ring-ember/20"
-              : "bg-white border-gray-200/90 hover:border-gray-300 shadow-2xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-              Total Products
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-700">
-              <Box className="w-4 h-4" />
-            </div>
+      {/* Stats Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 mb-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider">Total Products</span>
+            <Boxes className="w-4 h-4 text-gray-400" />
           </div>
-          <span className="text-2xl font-black text-gray-900 mt-2 block">{totalCount}</span>
-          <span className="text-[10px] text-gray-400 font-medium">All catalogue listings</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCondition("new");
-            setSelectedStatus("all");
-          }}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            selectedCondition === "new"
-              ? "bg-emerald-50/40 border-emerald-500 shadow-xs ring-1 ring-emerald-500/20"
-              : "bg-white border-gray-200/90 hover:border-gray-300 shadow-2xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-              Brand New
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-              <Tag className="w-4 h-4" />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-emerald-900 mt-2 block">{newCount}</span>
-          <span className="text-[10px] text-emerald-700 font-medium">New replacement parts</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCondition("used");
-            setSelectedStatus("all");
-          }}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            selectedCondition === "used"
-              ? "bg-amber-50/40 border-amber-500 shadow-xs ring-1 ring-amber-500/20"
-              : "bg-white border-gray-200/90 hover:border-gray-300 shadow-2xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-              Pre-Owned
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-              <Tag className="w-4 h-4" />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-amber-900 mt-2 block">{usedCount}</span>
-          <span className="text-[10px] text-amber-700 font-medium">Certified tested spares</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedStatus("draft");
-            setSelectedCondition("all");
-          }}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            selectedStatus === "draft"
-              ? "bg-purple-50/40 border-purple-500 shadow-xs ring-1 ring-purple-500/20"
-              : "bg-white border-gray-200/90 hover:border-gray-300 shadow-2xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700">
-              Draft Listings
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-700">
-              <FileText className="w-4 h-4" />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-purple-900 mt-2 block">{draftCount}</span>
-          <span className="text-[10px] text-purple-700 font-medium">Unpublished drafts</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCondition("unclassified");
-            setSelectedStatus("all");
-          }}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            selectedCondition === "unclassified"
-              ? "bg-gray-100 border-gray-500 shadow-xs"
-              : "bg-white border-gray-200/90 hover:border-gray-300 shadow-2xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-              Unclassified
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-500">
-              <HelpCircle className="w-4 h-4" />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-gray-700 mt-2 block">{unclassifiedCount}</span>
-          <span className="text-[10px] text-gray-400 font-medium">Legacy items</span>
-        </button>
-      </div>
-
-      {/* Main Table Card */}
-      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs overflow-hidden">
-        {/* Search & Filter Toolbar */}
-        <div className="p-4 sm:p-5 border-b border-gray-100 space-y-3.5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            {/* Search Input */}
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by product name, SKU, brand, or model..."
-                className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember bg-gray-50/50 hover:bg-white transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            {/* Quick Dropdown Filters */}
-            <div className="flex items-center gap-2 flex-wrap self-end md:self-auto">
-              {/* Category Select */}
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="text-xs py-2 px-3 border border-gray-200 rounded-xl bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
-              >
-                <option value="all">All Categories</option>
-                {uniqueCategories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-
-              {/* Status Select */}
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="text-xs py-2 px-3 border border-gray-200 rounded-xl bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
-              >
-                <option value="all">All Statuses</option>
-                <option value="published">Published</option>
-                <option value="draft">Draft (Unpublished)</option>
-                <option value="archived">Archived</option>
-              </select>
-
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-700 font-bold px-2 py-1.5 rounded-lg hover:bg-red-50 transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Reset</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Active Filter Pills Bar */}
-          <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
-            <span className="font-medium">
-              Showing <strong className="text-gray-900 font-bold">{filteredProducts.length}</strong> of{" "}
-              {totalCount} products
-            </span>
-          </div>
+          <div className="text-2xl font-black text-gray-900">{stats.total}</div>
+          <div className="text-[11px] text-gray-400 mt-0.5">In catalogue catalog</div>
         </div>
 
-        {/* Product Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100">
-              <tr>
-                <th className="py-3 px-4">Product Details</th>
-                <th className="py-3 px-4">SKU</th>
-                <th className="py-3 px-4">Condition</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Brand</th>
-                <th className="py-3 px-4">Price (₹)</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {filteredProducts.map((p) => (
-                <tr key={p.id} className="hover:bg-gray-50/80 transition-colors">
-                  {/* Product Details with Thumbnail */}
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center shadow-2xs">
-                        {p.imageUrl ? (
-                          <img
-                            src={p.imageUrl}
-                            alt={p.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Package className="w-4 h-4 text-gray-400" />
-                        )}
-                      </div>
-                      <div className="min-w-0 max-w-xs sm:max-w-sm">
-                        <Link
-                          href={`/admin/products/${p.id}/edit`}
-                          className="font-bold text-gray-900 hover:text-ember block truncate transition-colors"
-                        >
-                          {p.name}
-                        </Link>
-                        {p.fitmentHint && (
-                          <span className="text-[10px] text-gray-500 block truncate font-medium">
-                            {p.fitmentHint}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </td>
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
+          <div className="flex items-center justify-between text-emerald-600 mb-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider">Active</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl font-black text-emerald-700">{stats.active}</div>
+          <div className="text-[11px] text-emerald-600 mt-0.5">Published & purchasable</div>
+        </div>
 
-                  {/* SKU */}
-                  <td className="py-3 px-4 font-mono text-[11px] text-gray-700 font-medium">
-                    {p.sku}
-                  </td>
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
+          <div className="flex items-center justify-between text-amber-600 mb-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider">Used / Pre-Owned</span>
+            <Wrench className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-black text-amber-700">{stats.used}</div>
+          <div className="text-[11px] text-amber-600 mt-0.5">Inspected OEM used parts</div>
+        </div>
 
-                  {/* Condition Badge */}
-                  <td className="py-3 px-4">
-                    {p.condition === "new" ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                        <span>Brand New</span>
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
+          <div className="flex items-center justify-between text-blue-600 mb-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider">Brand New</span>
+            <Tag className="w-4 h-4 text-blue-500" />
+          </div>
+          <div className="text-2xl font-black text-blue-700">{stats.newParts}</div>
+          <div className="text-[11px] text-blue-600 mt-0.5">Factory sealed genuine parts</div>
+        </div>
+      </div>
+
+      {/* Out of Stock Alert Banner */}
+      {outOfStockProducts.length > 0 && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-extrabold text-red-900">
+                {outOfStockProducts.length} spare part{outOfStockProducts.length > 1 ? "s are" : " is"} currently Out of Stock
+              </p>
+              <p className="text-[11px] text-red-700 mt-0.5">
+                {outOfStockProducts.slice(0, 3).map((p) => p.name).join(", ")}
+                {outOfStockProducts.length > 3 ? ` +${outOfStockProducts.length - 3} more` : ""} — still visible on storefront as Out of Stock until you restock.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedStockFilter((prev) =>
+                prev === "out_of_stock" ? "all" : "out_of_stock"
+              )
+            }
+            className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer self-start sm:self-center"
+          >
+            {selectedStockFilter === "out_of_stock" ? "Show All Products" : "View Out of Stock"}
+          </button>
+        </div>
+      )}
+
+      {/* Filters & Search Toolbar */}
+      <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs space-y-3">
+        <div className="flex flex-col md:flex-row items-center gap-3">
+          {/* Search Input */}
+          <div className="relative flex-1 w-full">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by part name, SKU, brand, model, category..."
+              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-gray-200 focus:outline-none focus:border-ember focus:ring-1 focus:ring-ember/20 transition-all text-gray-900 bg-white"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Condition Filter */}
+          <select
+            value={selectedCondition}
+            onChange={(e) => setSelectedCondition(e.target.value)}
+            className="w-full md:w-44 px-3 py-2 text-xs rounded-xl border border-gray-200 text-gray-700 font-medium focus:outline-none focus:border-ember bg-white cursor-pointer"
+          >
+            <option value="all">All Conditions</option>
+            <option value="new">Brand New</option>
+            <option value="used">Used (Pre-owned)</option>
+            <option value="refurbished">Refurbished</option>
+          </select>
+
+          {/* Category Filter */}
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="w-full md:w-48 px-3 py-2 text-xs rounded-xl border border-gray-200 text-gray-700 font-medium focus:outline-none focus:border-ember bg-white cursor-pointer"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Status Filter */}
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="w-full md:w-36 px-3 py-2 text-xs rounded-xl border border-gray-200 text-gray-700 font-medium focus:outline-none focus:border-ember bg-white cursor-pointer"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="draft">Draft</option>
+            <option value="archived">Archived</option>
+          </select>
+
+          {/* Sort Selector */}
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as "name" | "price-asc" | "price-desc")}
+            className="w-full md:w-40 px-3 py-2 text-xs rounded-xl border border-gray-200 text-gray-700 font-medium focus:outline-none focus:border-ember bg-white cursor-pointer"
+          >
+            <option value="name">Sort by Name</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+          </select>
+
+          {/* Reset Filters */}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs text-ember hover:underline font-bold px-2 py-1 whitespace-nowrap cursor-pointer shrink-0"
+            >
+              Reset Filters
+            </button>
+          )}
+        </div>
+
+        {/* Results Counter */}
+        <div className="flex items-center justify-between text-xs font-semibold text-gray-500 pt-1">
+          <span>
+            Showing <strong className="text-gray-900">{filteredProducts.length}</strong> of{" "}
+            <strong className="text-gray-900">{products.length}</strong> products
+          </span>
+        </div>
+      </div>
+
+      {/* Products Table */}
+      {filteredProducts.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center shadow-2xs space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-400 mx-auto">
+            <Package className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-bold text-gray-900">No products found</h3>
+          <p className="text-xs text-gray-500 max-w-md mx-auto">
+            {hasActiveFilters
+              ? "No products match the selected search filters. Try resetting the filters."
+              : "There are currently no products in the inventory catalogue."}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 transition-colors cursor-pointer"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-gray-50/80 text-gray-500 font-bold border-b border-gray-200">
+                <tr>
+                  <th className="py-3 px-4">Product Details</th>
+                  <th className="py-3 px-3">Brand & Fitment</th>
+                  <th className="py-3 px-3">Category</th>
+                  <th className="py-3 px-3">Condition</th>
+                  <th className="py-3 px-3">Price</th>
+                  <th className="py-3 px-3">Stock</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredProducts.map((prod) => {
+                  const conditionBadge =
+                    prod.condition === "used" ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        Used
                       </span>
-                    ) : p.condition === "used" ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-600" />
-                        <span>Pre-Owned</span>
+                    ) : (prod.condition as string) === "refurbished" ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                        Refurbished
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
-                        <span>Unclassified</span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        Brand New
                       </span>
-                    )}
-                  </td>
+                    );
 
-                  {/* Category */}
-                  <td className="py-3 px-4 text-gray-700 font-medium">
-                    {p.categoryName}
-                  </td>
-
-                  {/* Brand */}
-                  <td className="py-3 px-4 text-gray-800 font-bold">
-                    {p.brandName}
-                  </td>
-
-                  {/* Price */}
-                  <td className="py-3 px-4 font-bold text-gray-900">
-                    {formatMoney(p.priceMinor)}
-                  </td>
-
-                  {/* Status Badge */}
-                  <td className="py-3 px-4">
-                    {p.status === "draft" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200">
+                  const statusBadge =
+                    prod.status === "active" ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Active
+                      </span>
+                    ) : prod.status === "draft" ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
                         Draft
                       </span>
-                    ) : p.status === "archived" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
                         Archived
                       </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Live
-                      </span>
-                    )}
-                  </td>
+                    );
 
-                  {/* Actions */}
-                  <td className="py-3 px-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Link
-                        href={`/admin/products/${p.id}/edit`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-ember/5 hover:border-ember hover:text-ember font-bold text-[11px] transition-colors shadow-2xs"
-                      >
-                        <Edit2 className="w-3 h-3" />
-                        <span>Edit</span>
-                      </Link>
+                  return (
+                    <tr key={prod.id} className="hover:bg-gray-50/70 transition-colors">
+                      {/* Product Thumbnail + Title + SKU */}
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl bg-gray-50 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
+                            {prod.imageUrl ? (
+                              <img
+                                src={prod.imageUrl}
+                                alt={prod.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-gray-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 max-w-xs">
+                            <span
+                              className="font-bold text-gray-900 block truncate text-xs hover:text-ember transition-colors"
+                              title={prod.name}
+                            >
+                              {prod.name}
+                            </span>
+                            <div className="flex items-center gap-1.5 text-[10px] text-gray-500 font-mono mt-0.5">
+                              <span>SKU: {prod.sku}</span>
+                              {prod.subcategoryId && (
+                                <>
+                                  <span>•</span>
+                                  <span className="text-gray-600 font-sans capitalize">
+                                    {prod.subcategoryId.replace(/-/g, " ")}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
 
-                      {p.status !== "draft" && (
-                        <Link
-                          href={`/products/${p.id}`}
-                          target="_blank"
-                          title="Open in storefront"
-                          className="p-1 rounded-lg text-gray-400 hover:text-ember hover:bg-gray-100 transition-colors"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </Link>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      {/* Brand & Fitment */}
+                      <td className="py-3 px-3">
+                        <div className="min-w-0">
+                          <span className="font-bold text-gray-900 block truncate">
+                            {prod.brandName || "Generic"}
+                          </span>
+                          {prod.fitmentHint && (
+                            <span className="text-[10px] text-gray-500 block truncate max-w-xs" title={prod.fitmentHint}>
+                              {prod.fitmentHint}
+                            </span>
+                          )}
+                        </div>
+                      </td>
 
-              {filteredProducts.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-12 px-4 text-center">
-                    <div className="max-w-xs mx-auto space-y-2">
-                      <Package className="w-8 h-8 text-gray-400 mx-auto" />
-                      <p className="text-sm font-bold text-gray-800">No products found</p>
-                      <p className="text-xs text-gray-500">
-                        Try adjusting your search query or reset the active filters.
-                      </p>
-                      {hasActiveFilters && (
-                        <button
-                          type="button"
-                          onClick={clearFilters}
-                          className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-ember hover:underline"
-                        >
-                          Clear all filters
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                      {/* Category */}
+                      <td className="py-3 px-3">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-gray-100 text-gray-700">
+                          {prod.categoryName || "Automotive"}
+                        </span>
+                      </td>
+
+                      {/* Condition */}
+                      <td className="py-3 px-3">
+                        {conditionBadge}
+                      </td>
+
+                      {/* Price */}
+                      <td className="py-3 px-3 font-bold text-gray-900">
+                        {formatMoney(prod.priceMinor)}
+                      </td>
+
+                      {/* Stock */}
+                      <td className="py-3 px-3">
+                        {(prod.stockQuantity ?? 0) <= 0 ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                            Out of Stock (0)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {prod.stockQuantity} in stock
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3 px-3">
+                        {statusBadge}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* Storefront Link */}
+                          <Link
+                            href={`/products/${prod.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                            title="View on storefront"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </Link>
+
+                          {/* Edit Product */}
+                          <Link
+                            href={`/admin/products/${prod.id}/edit`}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-ember hover:bg-orange-50 transition-colors"
+                            title="Edit product"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </Link>
+
+                          {/* Delete Product */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProductToDelete(prod);
+                              setDeleteError(null);
+                            }}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            title="Delete product"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Delete Product Confirmation Modal */}
+      {productToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-gray-200 p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center text-red-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-gray-900 leading-tight">
+                  Delete Spare Part?
+                </h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-gray-800">&ldquo;{productToDelete.name}&rdquo;</strong>?
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            {/* Product Summary Box */}
+            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs space-y-1 text-gray-600">
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">SKU:</span>
+                <span className="font-mono text-gray-900">{productToDelete.sku}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">Brand:</span>
+                <span className="font-bold text-gray-900">{productToDelete.brandName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">Price:</span>
+                <span className="font-bold text-gray-900">{formatMoney(productToDelete.priceMinor)}</span>
+              </div>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  setProductToDelete(null);
+                  setDeleteError(null);
+                }}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isDeleting ? "Deleting..." : "Delete Part"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

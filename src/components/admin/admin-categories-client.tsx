@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Layers,
   Edit2,
@@ -26,11 +27,14 @@ import {
   Grid,
   BarChart3,
   Filter,
+  Trash2,
 } from "lucide-react";
 import { AdminSingleImageUploader } from "./admin-single-image-uploader";
 import {
   updateAdminCategoryImageAction,
   createAdminCategoryAction,
+  deleteAdminCategoryAction,
+  deleteAdminSubcategoryAction,
 } from "@/features/admin/actions";
 import { CLOUDINARY_FOLDERS } from "@/lib/cloudinary-shared";
 import type { AdminCategoryItem, AdminProductListItem } from "@/features/admin/service";
@@ -39,7 +43,13 @@ import {
   TOTAL_APPROVED_SUBCATEGORIES_COUNT,
   resolveCanonicalCategorySlug,
 } from "@/lib/constants/approved-catalogue";
-import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
+import {
+  NAVBAR_CATEGORIES,
+  unregisterCategory,
+  unregisterCustomSubcategory,
+  isCategoryDeleted,
+  isSubcategoryDeleted,
+} from "@/lib/constants/navigation";
 import { formatMoney } from "@/lib/money";
 
 export interface BrandFilterItem {
@@ -118,11 +128,16 @@ export function AdminCategoriesClient({
   initialCategories,
   initialProducts = [],
 }: AdminCategoriesClientProps) {
+  const router = useRouter();
   const [categories, setCategories] = useState<AdminCategoryItem[]>(initialCategories);
   const [products] = useState<AdminProductListItem[]>(initialProducts);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<AdminCategoryItem | null>(null);
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setCategories(initialCategories);
+  }, [initialCategories]);
 
   // View Mode: 'explorer' (Deep-dive category & products) | 'matrix' (Category x Brand Gap Matrix)
   const [viewMode, setViewMode] = useState<"explorer" | "matrix">("explorer");
@@ -136,6 +151,19 @@ export function AdminCategoriesClient({
   const [selectedBrandId, setSelectedBrandId] = useState<string>("all");
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
 
+  // Deletion modals state
+  const [categoryToDelete, setCategoryToDelete] = useState<AdminCategoryItem | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
+  const [deleteCategoryError, setDeleteCategoryError] = useState<string | null>(null);
+
+  const [subcategoryToDelete, setSubcategoryToDelete] = useState<{
+    categorySlug: string;
+    subcategorySlug: string;
+    name: string;
+  } | null>(null);
+  const [isDeletingSubcategory, setIsDeletingSubcategory] = useState(false);
+  const [deleteSubcategoryError, setDeleteSubcategoryError] = useState<string | null>(null);
+
   const toggleExpand = (catId: string) => {
     setExpandedCategoryIds((prev) => ({
       ...prev,
@@ -144,22 +172,130 @@ export function AdminCategoriesClient({
   };
 
   const getCategorySubcategories = (catSlug: string) => {
-    const canon = resolveCanonicalCategorySlug(catSlug);
-    // Prioritize Storefront Top-Navbar subcategories so Admin exactly matches customer navigation
+    const canon = resolveCanonicalCategorySlug(catSlug).toLowerCase();
+    const catLower = catSlug.toLowerCase();
+
+    // 1. Check in categories state (where deleted subcategories are already stripped by server)
+    const catMatch = categories.find(
+      (c) =>
+        c.slug.toLowerCase() === catLower ||
+        c.slug.toLowerCase() === canon ||
+        resolveCanonicalCategorySlug(c.slug).toLowerCase() === canon ||
+        c.id.toLowerCase() === catLower
+    );
+    if (catMatch && Array.isArray(catMatch.subcategories)) {
+      return catMatch.subcategories.filter((s) => !isSubcategoryDeleted(catSlug, s.slug));
+    }
+
+    // Fallback only if category not in categories state
     const foundNav = NAVBAR_CATEGORIES.find(
       (c) =>
-        c.slug === catSlug ||
-        c.slug === canon ||
-        resolveCanonicalCategorySlug(c.slug) === canon ||
+        c.slug.toLowerCase() === catLower ||
+        c.slug.toLowerCase() === canon ||
+        resolveCanonicalCategorySlug(c.slug).toLowerCase() === canon ||
         c.id === catSlug
     );
     if (foundNav && foundNav.subcategories && foundNav.subcategories.length > 0) {
-      return foundNav.subcategories;
+      return foundNav.subcategories.filter((s) => !isSubcategoryDeleted(catSlug, s.slug));
     }
     const foundAppr = APPROVED_CATEGORIES.find(
-      (c) => c.slug === catSlug || c.slug === canon
+      (c) => c.slug.toLowerCase() === catLower || c.slug.toLowerCase() === canon
     );
-    return foundAppr?.subcategories || [];
+    return (foundAppr?.subcategories || []).filter((s) => !isSubcategoryDeleted(catSlug, s.slug));
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!categoryToDelete) return;
+    setIsDeletingCategory(true);
+    setDeleteCategoryError(null);
+
+    try {
+      const res = await deleteAdminCategoryAction(categoryToDelete.slug);
+      if (!res.success) {
+        setDeleteCategoryError(res.error || "Failed to delete category.");
+        return;
+      }
+
+      const delSlug = categoryToDelete.slug.toLowerCase();
+      const delCanon = resolveCanonicalCategorySlug(delSlug).toLowerCase();
+
+      setCategories((prev) =>
+        prev.filter((c) => {
+          const cSlug = c.slug.toLowerCase();
+          const cCanon = resolveCanonicalCategorySlug(c.slug).toLowerCase();
+          return cSlug !== delSlug && cCanon !== delCanon && cSlug !== delCanon;
+        })
+      );
+
+      unregisterCategory(delSlug);
+      unregisterCategory(delCanon);
+
+      if (selectedCategoryForExplorer?.slug.toLowerCase() === delSlug) {
+        setSelectedCategoryForExplorer(null);
+      }
+
+      router.refresh();
+      setActionSuccess(`Category "${categoryToDelete.name}" deleted successfully!`);
+      setTimeout(() => setActionSuccess(null), 4000);
+      setCategoryToDelete(null);
+    } catch (err: unknown) {
+      setDeleteCategoryError(err instanceof Error ? err.message : "Error deleting category.");
+    } finally {
+      setIsDeletingCategory(false);
+    }
+  };
+
+  const handleConfirmDeleteSubcategory = async () => {
+    if (!subcategoryToDelete) return;
+    setIsDeletingSubcategory(true);
+    setDeleteSubcategoryError(null);
+
+    try {
+      const res = await deleteAdminSubcategoryAction(
+        subcategoryToDelete.categorySlug,
+        subcategoryToDelete.subcategorySlug
+      );
+      if (!res.success) {
+        setDeleteSubcategoryError(res.error || "Failed to delete subcategory.");
+        return;
+      }
+
+      const catClean = subcategoryToDelete.categorySlug.toLowerCase();
+      const canon = resolveCanonicalCategorySlug(catClean).toLowerCase();
+      const subClean = subcategoryToDelete.subcategorySlug.toLowerCase();
+
+      setCategories((prev) =>
+        prev.map((cat) => {
+          const cSlug = cat.slug.toLowerCase();
+          const cCanon = resolveCanonicalCategorySlug(cat.slug).toLowerCase();
+          if (cSlug === catClean || cCanon === canon || cSlug === canon) {
+            return {
+              ...cat,
+              subcategories: (cat.subcategories || []).filter(
+                (s) => s.slug.toLowerCase() !== subClean
+              ),
+            };
+          }
+          return cat;
+        })
+      );
+
+      unregisterCustomSubcategory(catClean, subClean);
+      unregisterCustomSubcategory(canon, subClean);
+
+      if (selectedSubcategorySlug?.toLowerCase() === subClean) {
+        setSelectedSubcategorySlug(null);
+      }
+
+      router.refresh();
+      setActionSuccess(`Subcategory "${subcategoryToDelete.name}" deleted successfully!`);
+      setTimeout(() => setActionSuccess(null), 4000);
+      setSubcategoryToDelete(null);
+    } catch (err: unknown) {
+      setDeleteSubcategoryError(err instanceof Error ? err.message : "Error deleting subcategory.");
+    } finally {
+      setIsDeletingSubcategory(false);
+    }
   };
 
   // Helper: checks if a product matches a specific vehicle brand
@@ -652,31 +788,53 @@ export function AdminCategoriesClient({
               if (showOnlyMissing && !isMissing) return null;
 
               return (
-                <button
+                <div
                   key={sub.slug}
-                  type="button"
-                  onClick={() => setSelectedSubcategorySlug(isSelected ? null : sub.slug)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer ${
+                  className={`pl-2.5 pr-1 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
                     isSelected
                       ? "bg-ember text-white border-ember shadow-xs"
                       : isMissing
-                      ? "bg-amber-50/70 hover:bg-amber-100 border-dashed border-amber-300 text-amber-900"
-                      : "bg-gray-50 hover:bg-orange-50/80 border-gray-200 text-gray-700"
+                      ? "bg-amber-50/70 border-dashed border-amber-300 text-amber-900"
+                      : "bg-gray-50 border-gray-200 text-gray-700"
                   }`}
                 >
-                  <span>{sub.name}</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isSelected
-                        ? "bg-white/20 text-white"
-                        : subCount > 0
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-200 text-amber-900"
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubcategorySlug(isSelected ? null : sub.slug)}
+                    className="flex items-center gap-1.5 cursor-pointer"
                   >
-                    {subCount > 0 ? subCount : "Missing"}
-                  </span>
-                </button>
+                    <span>{sub.name}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : subCount > 0
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-200 text-amber-900"
+                      }`}
+                    >
+                      {subCount > 0 ? subCount : "Missing"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSubcategoryToDelete({
+                        categorySlug: selectedCategoryForExplorer.slug,
+                        subcategorySlug: sub.slug,
+                        name: sub.name,
+                      })
+                    }
+                    className={`p-1 rounded-md transition-colors cursor-pointer ${
+                      isSelected
+                        ? "text-white/70 hover:text-white hover:bg-white/10"
+                        : "text-gray-400 hover:text-red-600 hover:bg-red-50"
+                    }`}
+                    title={`Delete subcategory "${sub.name}"`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1265,6 +1423,19 @@ export function AdminCategoriesClient({
                                 <Edit2 className="w-3.5 h-3.5" />
                                 <span>Cover Image</span>
                               </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCategoryToDelete(cat);
+                                  setDeleteCategoryError(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 hover:border-red-400 bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 text-xs font-bold transition-all shadow-2xs cursor-pointer"
+                                title={`Delete category ${cat.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1308,28 +1479,46 @@ export function AdminCategoriesClient({
                                     ).length;
 
                                     return (
-                                      <button
+                                      <div
                                         key={sub.slug}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedCategoryForExplorer(cat);
-                                          setSelectedSubcategorySlug(sub.slug);
-                                          setSelectedBrandId("all");
-                                        }}
-                                        className="inline-flex items-center justify-between gap-2 p-2.5 rounded-lg bg-gray-50/80 hover:bg-orange-50/80 border border-gray-200 hover:border-ember text-xs text-gray-800 hover:text-ember font-medium transition-all group text-left cursor-pointer shadow-2xs"
-                                        title={`Click to view all parts in ${sub.name}`}
+                                        className="flex items-center justify-between gap-1 p-1 rounded-lg bg-gray-50/80 hover:bg-orange-50/80 border border-gray-200 hover:border-ember transition-all group shadow-2xs"
                                       >
-                                        <span className="truncate">{sub.name}</span>
-                                        <span
-                                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                                            subPartsCount > 0
-                                              ? "bg-emerald-100 text-emerald-800"
-                                              : "bg-gray-200/60 text-gray-500"
-                                          }`}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedCategoryForExplorer(cat);
+                                            setSelectedSubcategorySlug(sub.slug);
+                                            setSelectedBrandId("all");
+                                          }}
+                                          className="flex items-center justify-between gap-1.5 min-w-0 flex-1 text-xs text-gray-800 hover:text-ember font-medium text-left cursor-pointer p-1.5"
+                                          title={`Click to view all parts in ${sub.name}`}
                                         >
-                                          {subPartsCount} {subPartsCount === 1 ? "part" : "parts"} ➔
-                                        </span>
-                                      </button>
+                                          <span className="truncate">{sub.name}</span>
+                                          <span
+                                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                              subPartsCount > 0
+                                                ? "bg-emerald-100 text-emerald-800"
+                                                : "bg-gray-200/60 text-gray-500"
+                                            }`}
+                                          >
+                                            {subPartsCount} {subPartsCount === 1 ? "part" : "parts"}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setSubcategoryToDelete({
+                                              categorySlug: cat.slug,
+                                              subcategorySlug: sub.slug,
+                                              name: sub.name,
+                                            })
+                                          }
+                                          className="p-1 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+                                          title={`Delete subcategory "${sub.name}"`}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
                                     );
                                   })}
                                 </div>
@@ -1539,6 +1728,163 @@ export function AdminCategoriesClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DELETE CATEGORY CONFIRMATION MODAL */}
+      {/* ===================================================================== */}
+      {categoryToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-gray-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 bg-red-50/70 border-b border-red-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Delete Category</h3>
+                  <p className="text-xs text-red-700">Remove category from catalogue</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDeletingCategory) setCategoryToDelete(null);
+                }}
+                disabled={isDeletingCategory}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {deleteCategoryError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-red-700 text-xs font-semibold">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{deleteCategoryError}</span>
+                </div>
+              )}
+
+              <p className="text-sm text-gray-700">
+                Are you sure you want to delete category <span className="font-bold text-gray-900">&quot;{categoryToDelete.name}&quot;</span>?
+              </p>
+
+              <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200/80 text-xs text-amber-900 space-y-1.5">
+                <p className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Catalogue Impact:</span>
+                </p>
+                <p className="text-amber-800 text-[11px] leading-relaxed">
+                  This will remove the category and all its subcategories across the Admin Catalogue, Brands &amp; Categories explorer, and User Storefront navigation.
+                </p>
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setCategoryToDelete(null)}
+                  disabled={isDeletingCategory}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteCategory}
+                  disabled={isDeletingCategory}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs hover:shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isDeletingCategory ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Yes, Delete Category</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DELETE SUBCATEGORY CONFIRMATION MODAL */}
+      {/* ===================================================================== */}
+      {subcategoryToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-gray-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Delete Subcategory</h3>
+                  <p className="text-xs text-red-700">Remove subcategory from catalogue</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDeletingSubcategory) setSubcategoryToDelete(null);
+                }}
+                disabled={isDeletingSubcategory}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {deleteSubcategoryError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-red-700 text-xs font-semibold">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{deleteSubcategoryError}</span>
+                </div>
+              )}
+
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Are you sure you want to delete subcategory <span className="font-bold text-gray-900">&quot;{subcategoryToDelete.name}&quot;</span>?
+                It will be removed across the Admin Catalogue and Storefront navigation.
+              </p>
+
+              <div className="pt-2 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSubcategoryToDelete(null)}
+                  disabled={isDeletingSubcategory}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteSubcategory}
+                  disabled={isDeletingSubcategory}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs hover:shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isDeletingSubcategory ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Yes, Delete Subcategory</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

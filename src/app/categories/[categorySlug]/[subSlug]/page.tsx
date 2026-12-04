@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NAVBAR_CATEGORIES, resolveCanonicalCategorySlug } from "@/lib/constants/navigation";
+import { getAdminCategories } from "@/features/admin/service";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
 import type { RawProductSearchParams } from "@/features/catalogue/schemas";
 import { ProductCard } from "@/components/catalogue/product-card";
@@ -25,14 +26,39 @@ export default async function SubCategoryPage({ params, searchParams }: SubCateg
   const resolvedSearchParams = await searchParams;
 
   const canonicalSlug = resolveCanonicalCategorySlug(categorySlug);
-  const category = NAVBAR_CATEGORIES.find(
-    (c) => c.slug === categorySlug || c.slug === canonicalSlug
+  let category = NAVBAR_CATEGORIES.find(
+    (c) => c.slug.toLowerCase() === categorySlug.toLowerCase() || c.slug.toLowerCase() === canonicalSlug.toLowerCase()
   );
-  if (!category) {
+
+  const adminCats = await getAdminCategories(null, { allowPublic: true });
+  const match = adminCats.find(
+    (c) =>
+      c.slug.toLowerCase() === categorySlug.toLowerCase() ||
+      c.slug.toLowerCase() === canonicalSlug.toLowerCase()
+  );
+
+  if (!category && !match) {
     notFound();
   }
 
-  const subcategory = category.subcategories.find((s) => s.slug === subSlug);
+  const effectiveCategory = match
+    ? {
+        id: match.id || match.slug,
+        name: match.name,
+        slug: match.slug,
+        href: `/categories/${match.slug}`,
+        subcategories: match.subcategories || [],
+      }
+    : category!;
+
+  category = effectiveCategory;
+
+  const allSubs = [
+    ...(category?.subcategories || []),
+    ...(match?.subcategories || []),
+  ];
+
+  const subcategory = allSubs.find((s) => s.slug.toLowerCase() === subSlug.toLowerCase());
   if (!subcategory) {
     notFound();
   }

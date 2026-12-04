@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
-import { getAdminProductById } from "@/features/admin/service";
+import { getAdminProductById, getAdminCategories } from "@/features/admin/service";
+import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
 import { AdminEditProductForm } from "@/components/admin/admin-edit-product-form";
 
 export const metadata = {
@@ -34,10 +35,21 @@ export default async function AdminEditProductPage({ params }: AdminEditProductP
     return <AdminAccessDenied />;
   }
 
-  const product = await getAdminProductById(id, currentUser);
+  const [product, categories, storefrontBrands] = await Promise.all([
+    getAdminProductById(id, currentUser),
+    getAdminCategories(currentUser),
+    getStorefrontBrands(),
+  ]);
+
   if (!product) {
     notFound();
   }
 
-  return <AdminEditProductForm initialProduct={product} />;
+  return (
+    <AdminEditProductForm
+      initialProduct={product}
+      categories={categories}
+      brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+    />
+  );
 }

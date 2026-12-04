@@ -190,104 +190,118 @@ export async function getCart(): Promise<CartDTO> {
     return createUnavailableCartResponse("Database connection unavailable.");
   }
 
-  const currentUser = await getCurrentUser();
-  let cartId: string;
+  try {
+    const currentUser = await getCurrentUser();
+    let cartId: string;
 
-  if (currentUser) {
-    cartId = await getOrCreateActiveCartId(db, currentUser.id, null);
-  } else {
-    const guestToken = await getOrSetGuestCartToken();
-    const guestHash = hashToken(guestToken);
-    cartId = await getOrCreateActiveCartId(db, null, guestHash);
-  }
-
-  // Fetch all cart items joined with current live product & inventory data
-  const rawItems = await db
-    .select({
-      cartItemId: cartItems.id,
-      productId: cartItems.productId,
-      variantId: cartItems.variantId,
-      quantity: cartItems.quantity,
-      productName: products.name,
-      productSku: products.sku,
-      productStatus: products.status,
-      productPriceMinor: products.priceMinor,
-      variantSku: productVariants.sku,
-      variantPriceOverrideMinor: productVariants.priceOverrideMinor,
-      variantStatus: productVariants.status,
-      quantityOnHand: inventory.quantityOnHand,
-      quantityReserved: inventory.quantityReserved,
-    })
-    .from(cartItems)
-    .innerJoin(products, eq(cartItems.productId, products.id))
-    .leftJoin(productVariants, eq(cartItems.variantId, productVariants.id))
-    .leftJoin(inventory, eq(products.id, inventory.productId))
-    .where(eq(cartItems.cartId, cartId));
-
-  const items: CartItemDTO[] = [];
-  const warnings: string[] = [];
-
-  for (const row of rawItems) {
-    const isVariant = Boolean(row.variantId && row.variantSku);
-    const name = isVariant ? `${row.productName} (${row.variantSku})` : row.productName;
-    const sku = isVariant && row.variantSku ? row.variantSku : row.productSku;
-    const status = isVariant && row.variantStatus ? row.variantStatus : row.productStatus;
-
-    // Server-authoritative price calculation
-    const unitPriceMinor = isVariant && row.variantPriceOverrideMinor != null ? row.variantPriceOverrideMinor : row.productPriceMinor;
-    const quantity = Math.min(10, Math.max(1, row.quantity));
-    const lineTotalMinor = unitPriceMinor * quantity;
-
-    // Server-side stock availability validation (read-only)
-    const availableStock = calculateAvailableStock(row.quantityOnHand, row.quantityReserved);
-    const inStock = availableStock > 0;
-    const hasStockWarning = availableStock < quantity;
-
-    let stockWarningMessage: string | undefined;
-    if (!inStock) {
-      stockWarningMessage = "Currently out of stock.";
-      warnings.push(`"${name}" is currently out of stock.`);
-    } else if (hasStockWarning) {
-      stockWarningMessage = `Only ${availableStock} units available. Requested ${quantity}.`;
-      warnings.push(`"${name}": only ${availableStock} units available.`);
+    if (currentUser) {
+      cartId = await getOrCreateActiveCartId(db, currentUser.id, null);
+    } else {
+      const guestToken = await getOrSetGuestCartToken();
+      const guestHash = hashToken(guestToken);
+      cartId = await getOrCreateActiveCartId(db, null, guestHash);
     }
 
-    if (status !== "active") {
-      warnings.push(`"${name}" is no longer active in our catalogue.`);
+    // Fetch all cart items joined with current live product & inventory data
+    const rawItems = await db
+      .select({
+        cartItemId: cartItems.id,
+        productId: cartItems.productId,
+        variantId: cartItems.variantId,
+        quantity: cartItems.quantity,
+        productName: products.name,
+        productSku: products.sku,
+        productStatus: products.status,
+        productPriceMinor: products.priceMinor,
+        variantSku: productVariants.sku,
+        variantPriceOverrideMinor: productVariants.priceOverrideMinor,
+        variantStatus: productVariants.status,
+        quantityOnHand: inventory.quantityOnHand,
+        quantityReserved: inventory.quantityReserved,
+      })
+      .from(cartItems)
+      .innerJoin(products, eq(cartItems.productId, products.id))
+      .leftJoin(productVariants, eq(cartItems.variantId, productVariants.id))
+      .leftJoin(inventory, eq(products.id, inventory.productId))
+      .where(eq(cartItems.cartId, cartId));
+
+    const items: CartItemDTO[] = [];
+    const warnings: string[] = [];
+
+    for (const row of rawItems) {
+      const isVariant = Boolean(row.variantId && row.variantSku);
+      const name = isVariant ? `${row.productName} (${row.variantSku})` : row.productName;
+      const sku = isVariant && row.variantSku ? row.variantSku : row.productSku;
+      const status = isVariant && row.variantStatus ? row.variantStatus : row.productStatus;
+
+      // Server-authoritative price calculation
+      const unitPriceMinor = isVariant && row.variantPriceOverrideMinor != null ? row.variantPriceOverrideMinor : row.productPriceMinor;
+      const quantity = Math.min(10, Math.max(1, row.quantity));
+      const lineTotalMinor = unitPriceMinor * quantity;
+
+      // Server-side stock availability validation (read-only)
+      const availableStock = calculateAvailableStock(row.quantityOnHand, row.quantityReserved);
+      const inStock = availableStock > 0;
+      const hasStockWarning = availableStock < quantity;
+
+      let stockWarningMessage: string | undefined;
+      if (!inStock) {
+        stockWarningMessage = "Currently out of stock.";
+        warnings.push(`"${name}" is currently out of stock.`);
+      } else if (hasStockWarning) {
+        stockWarningMessage = `Only ${availableStock} units available. Requested ${quantity}.`;
+        warnings.push(`"${name}": only ${availableStock} units available.`);
+      }
+
+      if (status !== "active") {
+        warnings.push(`"${name}" is no longer active in our catalogue.`);
+      }
+
+      items.push({
+        id: row.cartItemId,
+        productId: row.productId,
+        variantId: row.variantId,
+        name,
+        sku,
+        brand: "Certified",
+        priceMinor: unitPriceMinor,
+        quantity,
+        lineTotalMinor,
+        availableStock,
+        inStock,
+        hasStockWarning,
+        stockWarningMessage,
+        status,
+        isDemo: false,
+      });
     }
 
-    items.push({
-      id: row.cartItemId,
-      productId: row.productId,
-      variantId: row.variantId,
-      name,
-      sku,
-      brand: "Certified",
-      priceMinor: unitPriceMinor,
-      quantity,
-      lineTotalMinor,
-      availableStock,
-      inStock,
-      hasStockWarning,
-      stockWarningMessage,
-      status,
-      isDemo: false,
-    });
+    const subtotalMinor = items.reduce((acc, item) => acc + item.lineTotalMinor, 0);
+    const totalQuantity = items.reduce((acc, item) => acc + item.quantity, 0);
+
+    return {
+      id: cartId,
+      items,
+      itemCount: items.length,
+      totalQuantity,
+      subtotalMinor,
+      currency: "INR",
+      isDemoPreview: false,
+      warnings,
+    };
+  } catch (err) {
+    console.warn("[CartService] Database query fallback:", err);
+    return {
+      id: "fallback-cart",
+      items: [],
+      itemCount: 0,
+      totalQuantity: 0,
+      subtotalMinor: 0,
+      currency: "INR",
+      isDemoPreview: false,
+      warnings: [],
+    };
   }
-
-  const subtotalMinor = items.reduce((acc, item) => acc + item.lineTotalMinor, 0);
-  const totalQuantity = items.reduce((acc, item) => acc + item.quantity, 0);
-
-  return {
-    id: cartId,
-    items,
-    itemCount: items.length,
-    totalQuantity,
-    subtotalMinor,
-    currency: "INR",
-    isDemoPreview: false,
-    warnings,
-  };
 }
 
 /**

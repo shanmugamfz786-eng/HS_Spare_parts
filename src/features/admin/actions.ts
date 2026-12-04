@@ -23,12 +23,15 @@ import {
   getAdminCategories,
   getAdminCategoryById,
   createAdminCategory,
+  deleteAdminCategory,
   createAdminSubcategory,
+  deleteAdminSubcategory,
   type AdminCreateSubcategoryInput,
   updateAdminCategoryImage,
   getAdminBrands,
   getAdminBrandById,
   createAdminBrand,
+  deleteAdminBrand,
   updateAdminBrandLogo,
   getAdminBanners,
   updateAdminBanners,
@@ -116,6 +119,7 @@ export async function createAdminProductAction(
     revalidatePath("/admin/brands");
     revalidatePath("/admin/products");
     if (targetStatus === "active") {
+      revalidatePath("/products");
       revalidatePath("/search");
       revalidatePath("/categories");
       revalidatePath("/");
@@ -180,6 +184,7 @@ export async function updateAdminProductAction(
     revalidatePath("/admin/products");
     revalidatePath(`/admin/products/${parsed.data.id}/edit`);
     revalidatePath(`/products/${parsed.data.id}`);
+    revalidatePath("/products");
     revalidatePath("/search");
     revalidatePath("/categories");
     revalidatePath("/");
@@ -208,6 +213,7 @@ export async function publishAdminProductAction(
 
     revalidatePath("/admin/brands");
     revalidatePath("/admin/products");
+    revalidatePath("/products");
     revalidatePath("/search");
     revalidatePath("/categories");
     revalidatePath("/");
@@ -235,6 +241,7 @@ export async function deleteAdminProductAction(
 
     revalidatePath("/admin/brands");
     revalidatePath("/admin/products");
+    revalidatePath("/products");
     revalidatePath("/search");
     revalidatePath("/categories");
     revalidatePath("/");
@@ -381,6 +388,7 @@ export async function updateAdminCategoryImageAction(
     const result = await updateAdminCategoryImage(parsed.data);
 
     revalidatePath("/admin/categories");
+    revalidatePath("/admin/brands");
     revalidatePath("/categories");
     revalidatePath("/");
 
@@ -402,12 +410,36 @@ export async function createAdminCategoryAction(
     const result = await createAdminCategory(input);
 
     revalidatePath("/admin/categories");
+    revalidatePath("/admin/brands");
     revalidatePath("/categories");
     revalidatePath("/");
 
     return { success: true, data: result };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to create category.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
+    };
+  }
+}
+
+export async function deleteAdminCategoryAction(
+  categorySlug: string
+): Promise<AdminActionResult<{ slug: string }>> {
+  try {
+    const result = await deleteAdminCategory(categorySlug);
+
+    revalidatePath("/admin/categories");
+    revalidatePath("/admin/brands");
+    revalidatePath("/categories");
+    revalidatePath(`/categories/${categorySlug}`);
+    revalidatePath("/");
+
+    return { success: true, data: result };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to delete category.";
     return {
       success: false,
       error: message,
@@ -423,6 +455,7 @@ export async function createAdminSubcategoryAction(
     const result = await createAdminSubcategory(input);
 
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/categories");
     revalidatePath("/categories");
     revalidatePath(`/categories/${input.categorySlug}`);
     revalidatePath("/");
@@ -430,6 +463,30 @@ export async function createAdminSubcategoryAction(
     return { success: true, data: result };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to create subcategory.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
+    };
+  }
+}
+
+export async function deleteAdminSubcategoryAction(
+  categorySlug: string,
+  subcategorySlug: string
+): Promise<AdminActionResult<{ categorySlug: string; subcategorySlug: string }>> {
+  try {
+    const result = await deleteAdminSubcategory(categorySlug, subcategorySlug);
+
+    revalidatePath("/admin/brands");
+    revalidatePath("/admin/categories");
+    revalidatePath("/categories");
+    revalidatePath(`/categories/${categorySlug}`);
+    revalidatePath("/");
+
+    return { success: true, data: result };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to delete subcategory.";
     return {
       success: false,
       error: message,
@@ -506,6 +563,27 @@ export async function createAdminBrandAction(
     return { success: true, data: result };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to create brand.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
+    };
+  }
+}
+
+export async function deleteAdminBrandAction(
+  brandIdOrSlug: string
+): Promise<AdminActionResult<{ slug: string }>> {
+  try {
+    const result = await deleteAdminBrand(brandIdOrSlug);
+
+    revalidatePath("/admin/brands");
+    revalidatePath("/categories");
+    revalidatePath("/");
+
+    return { success: true, data: result };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to delete brand.";
     return {
       success: false,
       error: message,

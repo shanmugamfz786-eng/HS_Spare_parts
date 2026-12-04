@@ -23,6 +23,7 @@ import {
   type CatalogueSearchResponseDTO,
   type ProductCardDTO,
   type ProductDetailDTO,
+  type ProductSpecificationDTO,
   type VehicleFitmentDTO,
   type FilterFacetsDTO,
   type ProductCondition,
@@ -42,12 +43,34 @@ interface ProductAttributes {
   visibleWearOrDefects?: string;
   testedStatus?: string;
   warrantyDetails?: string;
+  returnable?: boolean | null;
+  returnWindowDays?: number | null;
   origin?: "genuine_oem" | "branded_aftermarket";
   partNumber?: string;
   oemNumber?: string;
   subcategoryId?: string;
   inspectionStatus?: "pending" | "inspected" | "failed";
-  fitments?: unknown[];
+  fitments?: Array<{
+    make?: string;
+    model?: string;
+    variant?: string;
+    yearStart?: number;
+    yearEnd?: number | null;
+    fuelType?: string;
+    transmission?: string;
+    engine?: string;
+    notes?: string;
+  }>;
+  partPlacement?: string;
+  dimensions?: string;
+  colour?: string;
+  carModel?: string;
+  carVariant?: string;
+  yearFrom?: number;
+  yearTo?: number | null;
+  fuelType?: string;
+  transmission?: string;
+  engineCapacity?: string;
 }
 
 export function parseProductCondition(raw?: unknown): ProductCondition {
@@ -68,6 +91,7 @@ interface ProductDbRow {
   brandSlug: string | null;
   categoryName: string | null;
   categorySlug: string | null;
+  primaryImageUrl?: string | null;
   availableQuantity?: number | null;
 }
 
@@ -163,7 +187,7 @@ export async function searchProducts(
   const params: ValidatedProductSearchParams = productSearchQuerySchema.parse(rawParams);
 
   const cacheKey = JSON.stringify(params);
-  if (process.env.NODE_ENV !== "test") {
+  if (process.env.NODE_ENV === "production") {
     const cached = searchCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < SEARCH_CACHE_TTL_MS) {
       return cached.data;
@@ -221,17 +245,28 @@ async function searchProductsFromDatabase(
     );
   }
 
-  // 2. Category / Subcategory filter
-  if (params.subcategory) {
-    conditions.push(
-      sql`${products.categoryId} IN (SELECT id FROM ${categories} WHERE slug = ${params.subcategory})`
-    );
-  } else if (params.category) {
+  // 2. Category filter
+  if (params.category) {
+    const canonCat = resolveCanonicalCategorySlug(params.category);
     conditions.push(
       sql`${products.categoryId} IN (
-        SELECT id FROM ${categories} WHERE slug = ${params.category}
+        SELECT id FROM ${categories} WHERE slug = ${params.category} OR slug = ${canonCat}
         UNION
-        SELECT id FROM ${categories} WHERE parent_id = (SELECT id FROM ${categories} WHERE slug = ${params.category})
+        SELECT id FROM ${categories} WHERE parent_id IN (SELECT id FROM ${categories} WHERE slug = ${params.category} OR slug = ${canonCat})
+      )`
+    );
+  }
+
+  // 2b. Subcategory filter
+  if (params.subcategory) {
+    const sub = params.subcategory;
+    const subClean = sub.toLowerCase().replace(/[^a-z0-9]/g, "");
+    conditions.push(
+      sql`(
+        ${products.attributes}->>'subcategoryId' = ${sub}
+        OR LOWER(COALESCE(${products.attributes}->>'subcategoryId', '')) = LOWER(${sub})
+        OR LOWER(REGEXP_REPLACE(COALESCE(${products.attributes}->>'subcategoryId', ''), '[^a-zA-Z0-9]', '', 'g')) = ${subClean}
+        OR ${products.categoryId} IN (SELECT id FROM ${categories} WHERE slug = ${sub})
       )`
     );
   }
@@ -251,19 +286,56 @@ async function searchProductsFromDatabase(
     conditions.push(lte(products.priceMinor, params.maxPrice * 100));
   }
 
-  // 5. Vehicle fitment filter
+  // 5. Vehicle fitment filter (Supports relational fitments, JSONB fitments array, hint fallback, and universal items)
   if (params.make || params.model || params.year || params.variant) {
+    const makePattern = params.make ? `%${params.make.replace(/-/g, "%")}%` : null;
+    const modelPattern = params.model ? `%${params.model.replace(/-/g, "%")}%` : null;
+    const variantPattern = params.variant ? `%${params.variant}%` : null;
+    const targetYear = params.year ? Number(params.year) : null;
+
     conditions.push(
-      sql`${products.id} IN (
-        SELECT pf.product_id
-        FROM ${productFitments} pf
-        JOIN ${vehicleVariants} vv ON pf.vehicle_variant_id = vv.id
-        JOIN ${vehicleModels} vm ON vv.model_id = vm.id
-        JOIN ${vehicleMakes} vmk ON vm.make_id = vmk.id
-        WHERE (${params.make ? sql`vmk.slug = ${params.make}` : sql`1=1`})
-          AND (${params.model ? sql`vm.slug = ${params.model}` : sql`1=1`})
-          AND (${params.year ? sql`vv.year_start <= ${params.year} AND (vv.year_end IS NULL OR vv.year_end >= ${params.year})` : sql`1=1`})
-          AND (${params.variant ? sql`(vv.generation ILIKE ${'%' + params.variant + '%'} OR vv.id::text = ${params.variant})` : sql`1=1`})
+      sql`(
+        -- 1. Relational product_fitments table (if populated)
+        ${products.id} IN (
+          SELECT pf.product_id
+          FROM ${productFitments} pf
+          JOIN ${vehicleVariants} vv ON pf.vehicle_variant_id = vv.id
+          JOIN ${vehicleModels} vm ON vv.model_id = vm.id
+          JOIN ${vehicleMakes} vmk ON vm.make_id = vmk.id
+          WHERE (${params.make ? sql`vmk.slug = ${params.make} OR vmk.name ILIKE ${makePattern}` : sql`1=1`})
+            AND (${params.model ? sql`vm.slug = ${params.model} OR vm.name ILIKE ${modelPattern}` : sql`1=1`})
+            AND (${targetYear ? sql`vv.year_start <= ${targetYear} AND (vv.year_end IS NULL OR vv.year_end >= ${targetYear})` : sql`1=1`})
+            AND (${variantPattern ? sql`(vv.generation ILIKE ${variantPattern} OR vv.id::text = ${params.variant})` : sql`1=1`})
+        )
+        -- 2. JSONB attributes fitments array
+        OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements(
+            CASE 
+              WHEN jsonb_typeof(${products.attributes}->'fitments') = 'array' 
+              THEN ${products.attributes}->'fitments' 
+              ELSE '[]'::jsonb 
+            END
+          ) AS fitment
+          WHERE (
+            ${makePattern ? sql`(fitment->>'make' ILIKE ${makePattern} OR fitment->>'model' ILIKE ${makePattern})` : sql`1=1`}
+            AND ${modelPattern ? sql`fitment->>'model' ILIKE ${modelPattern}` : sql`1=1`}
+            AND ${targetYear ? sql`(
+              (fitment->>'yearStart' IS NULL OR (fitment->>'yearStart')::int <= ${targetYear})
+              AND (fitment->>'yearEnd' IS NULL OR (fitment->>'yearEnd')::int >= ${targetYear})
+            )` : sql`1=1`}
+            AND ${variantPattern ? sql`(fitment->>'variant' IS NULL OR fitment->>'variant' ILIKE ${variantPattern})` : sql`1=1`}
+          )
+        )
+        -- 3. Fitment hint or brand fallback matching
+        OR (
+          ${makePattern ? sql`(${products.attributes}->>'fitmentHint' ILIKE ${makePattern} OR ${products.brandId} IN (SELECT id FROM ${brands} WHERE slug ILIKE ${makePattern} OR name ILIKE ${makePattern}))` : sql`1=1`}
+          AND ${modelPattern ? sql`${products.attributes}->>'fitmentHint' ILIKE ${modelPattern}` : sql`1=1`}
+        )
+        -- 4. Universal fitment match (products with no fitment constraints or explicit universal hint)
+        OR (
+          COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(${products.attributes}->'fitments') = 'array' THEN ${products.attributes}->'fitments' ELSE '[]'::jsonb END), 0) = 0
+          AND (${products.attributes}->>'fitmentHint' ILIKE '%universal%' OR ${products.attributes}->>'fitmentHint' IS NULL)
+        )
       )`
     );
   }
@@ -295,13 +367,6 @@ async function searchProductsFromDatabase(
   if (params.origin) {
     conditions.push(
       sql`COALESCE(${products.attributes}->>'origin', CASE WHEN (${products.attributes}->>'isOem')::boolean = true THEN 'genuine_oem' ELSE 'branded_aftermarket' END) = ${params.origin}`
-    );
-  }
-
-  // 9. Subcategory filter
-  if (params.subcategory) {
-    conditions.push(
-      sql`(${products.attributes}->>'subcategoryId' = ${params.subcategory} OR ${products.categoryId} IN (SELECT id FROM ${categories} WHERE slug = ${params.subcategory}))`
     );
   }
 
@@ -352,6 +417,12 @@ async function searchProductsFromDatabase(
         brandSlug: brands.slug,
         categoryName: categories.name,
         categorySlug: categories.slug,
+        primaryImageUrl: sql<string | null>`(
+          SELECT pi.url FROM ${productImages} pi 
+          WHERE pi.product_id = ${products.id} 
+          ORDER BY pi.is_primary DESC, pi.sort_order ASC 
+          LIMIT 1
+        )`,
         availableQuantity: sql<number>`COALESCE((SELECT SUM(inv.quantity_on_hand - inv.quantity_reserved) FROM ${inventory} inv WHERE inv.product_id = ${products.id}), 0)`,
       })
       .from(products)
@@ -383,7 +454,7 @@ async function searchProductsFromDatabase(
       categorySlug: r.categorySlug ?? "general",
       priceMinor: r.priceMinor,
       compareAtPriceMinor: r.compareAtPriceMinor,
-      primaryImageUrl: null,
+      primaryImageUrl: r.primaryImageUrl ?? null,
       fitmentHint: attrs?.fitmentHint ?? null,
       oemReference: attrs?.oemReference ?? null,
       condition: parseProductCondition(attrs?.condition),
@@ -730,6 +801,77 @@ async function getProductFromDatabase(
 
   const pAttrs = p.attributes as ProductAttributes | null;
 
+  // Build specifications directly from the exact attributes entered in Add/Edit product:
+  const userSpecs: ProductSpecificationDTO[] = [];
+  if (pAttrs?.partPlacement) {
+    userSpecs.push({ name: "Fitting Position", value: pAttrs.partPlacement, sortOrder: 1 });
+  }
+  if (pAttrs?.dimensions) {
+    userSpecs.push({ name: "Technical Dimensions / Size", value: pAttrs.dimensions, sortOrder: 2 });
+  }
+  if (pAttrs?.colour) {
+    userSpecs.push({ name: "Colour / Finish", value: pAttrs.colour, sortOrder: 3 });
+  }
+  if (pAttrs?.oemNumber || pAttrs?.oemReference) {
+    userSpecs.push({ name: "OEM Part Number", value: (pAttrs.oemNumber || pAttrs.oemReference)!, sortOrder: 4 });
+  }
+  if (pAttrs?.carModel) {
+    userSpecs.push({
+      name: "Compatible Vehicle",
+      value: `${p.brandName || ""} ${pAttrs.carModel}${pAttrs.carVariant ? ` (${pAttrs.carVariant})` : ""}`.trim(),
+      sortOrder: 5,
+    });
+  }
+  if (pAttrs?.yearFrom) {
+    userSpecs.push({
+      name: "Model Years",
+      value: `${pAttrs.yearFrom}${pAttrs.yearTo ? ` – ${pAttrs.yearTo}` : " Onwards"}`,
+      sortOrder: 6,
+    });
+  }
+  if (pAttrs?.fuelType) {
+    userSpecs.push({ name: "Fuel Type", value: pAttrs.fuelType, sortOrder: 7 });
+  }
+  if (pAttrs?.transmission) {
+    userSpecs.push({ name: "Transmission", value: pAttrs.transmission, sortOrder: 8 });
+  }
+  if (pAttrs?.engineCapacity) {
+    userSpecs.push({ name: "Engine Capacity", value: pAttrs.engineCapacity, sortOrder: 9 });
+  }
+  if (pAttrs?.conditionGrade) {
+    userSpecs.push({ name: "Condition Grade", value: `Grade ${pAttrs.conditionGrade}`, sortOrder: 10 });
+  }
+
+  // Combine user specs; only fallback if none are provided
+  const combinedSpecs =
+    userSpecs.length > 0
+      ? userSpecs
+      : (specs as SpecDbRow[]).map((s) => ({
+          name: s.name,
+          value: s.value,
+          sortOrder: s.sortOrder,
+        }));
+
+  // Build fitments from user-entered attributes if relational fitments are empty:
+  const rawFitments = Array.isArray(pAttrs?.fitments) ? pAttrs.fitments : [];
+  const combinedFitments: VehicleFitmentDTO[] =
+    fitmentsDto.length > 0
+      ? fitmentsDto
+      : rawFitments.map((rf, idx) => ({
+          id: `fit-${p.id}-${idx}`,
+          makeName: rf.make || p.brandName || "Maruti Suzuki",
+          makeSlug: (rf.make || p.brandName || "maruti-suzuki").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          modelName: rf.model || pAttrs?.carModel || "All Models",
+          modelSlug: (rf.model || pAttrs?.carModel || "all-models").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          variantGeneration: rf.variant || pAttrs?.carVariant || null,
+          variantEngine: rf.engine || pAttrs?.engineCapacity || null,
+          variantFuel: rf.fuelType || pAttrs?.fuelType || null,
+          yearStart: rf.yearStart || pAttrs?.yearFrom || 2021,
+          yearEnd: rf.yearEnd || pAttrs?.yearTo || null,
+          notes: rf.notes || null,
+          verifiedStatus: "verified" as const,
+        }));
+
   return {
     id: p.id,
     sku: p.sku,
@@ -760,8 +902,25 @@ async function getProductFromDatabase(
     visibleWearOrDefects: pAttrs?.visibleWearOrDefects ?? null,
     testedStatus: pAttrs?.testedStatus ?? null,
     warrantyDetails: pAttrs?.warrantyDetails ?? null,
+    returnable: pAttrs?.returnable === false ? false : true,
+    returnWindowDays:
+      pAttrs?.returnable === false
+        ? null
+        : typeof pAttrs?.returnWindowDays === "number"
+        ? pAttrs.returnWindowDays
+        : 7,
     isDemo: false,
     isOem: Boolean(pAttrs?.isOem),
+    carModel: pAttrs?.carModel ?? null,
+    carVariant: pAttrs?.carVariant ?? null,
+    yearFrom: pAttrs?.yearFrom ?? null,
+    yearTo: pAttrs?.yearTo ?? null,
+    fuelType: pAttrs?.fuelType ?? null,
+    transmission: pAttrs?.transmission ?? null,
+    engineCapacity: pAttrs?.engineCapacity ?? null,
+    partPlacement: pAttrs?.partPlacement ?? null,
+    dimensions: pAttrs?.dimensions ?? null,
+    colour: pAttrs?.colour ?? null,
     images: (images as ImageDbRow[]).map((img) => ({
       id: img.id,
       url: img.url,
@@ -776,12 +935,8 @@ async function getProductFromDatabase(
       priceOverrideMinor: v.priceOverrideMinor,
       status: v.status,
     })),
-    specifications: (specs as SpecDbRow[]).map((s) => ({
-      name: s.name,
-      value: s.value,
-      sortOrder: s.sortOrder,
-    })),
-    fitments: fitmentsDto,
+    specifications: combinedSpecs,
+    fitments: combinedFitments,
   };
 }
 
@@ -817,6 +972,8 @@ function getProductFromDemoCatalog(idOrSlug: string): ProductDetailDTO | null {
     visibleWearOrDefects: demoProduct.visibleWearOrDefects ?? null,
     testedStatus: demoProduct.testedStatus ?? null,
     warrantyDetails: demoProduct.warrantyDetails ?? null,
+    returnable: true,
+    returnWindowDays: 7,
     isDemo: true,
     isOem: true,
     images: [],

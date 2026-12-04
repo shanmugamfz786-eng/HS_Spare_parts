@@ -1,0 +1,58 @@
+import React from "react";
+import { redirect } from "next/navigation";
+import { getCurrentVendorSession } from "@/features/vendors/portal-service";
+import { listVendorCategoriesForForm } from "@/features/vendors/product-service";
+import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
+import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
+import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
+import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
+import { AdminNewProductForm } from "@/components/admin/admin-new-product-form";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: "Add Spare Part — Vendor Portal — HS Spare Parts",
+  description: "Add a new automotive spare part directly to your vendor catalog.",
+};
+
+export default async function VendorNewProductPage() {
+  const session = await getCurrentVendorSession();
+
+  if (session.status === "unauthenticated") {
+    redirect("/vendor/login");
+  }
+
+  if (session.status !== "active") {
+    return <VendorStatusGate resolution={session} />;
+  }
+
+  const canWrite = hasVendorPermission(
+    session.context.membershipRole,
+    VENDOR_PERMISSIONS.PRODUCTS_WRITE
+  );
+
+  if (!canWrite) {
+    return (
+      <VendorPortalShell context={session.context} userEmail={session.userEmail}>
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-500">
+          You do not have permission to add products for this vendor organization.
+        </div>
+      </VendorPortalShell>
+    );
+  }
+
+  const [categories, storefrontBrands] = await Promise.all([
+    listVendorCategoriesForForm(),
+    getStorefrontBrands(),
+  ]);
+
+  return (
+    <VendorPortalShell context={session.context} userEmail={session.userEmail}>
+      <AdminNewProductForm
+        categories={categories}
+        brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+        mode="vendor"
+      />
+    </VendorPortalShell>
+  );
+}

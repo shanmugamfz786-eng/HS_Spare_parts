@@ -109,9 +109,9 @@ describe("Cloudinary Phase C3.1: Storefront Data-Wiring & Safe Fallback Invarian
 
     it("preserves null logoUrl when brand logo is unconfigured", async () => {
       const brands = await getStorefrontBrands();
-      const hyundai = brands.find((b) => b.name.includes("Hyundai") || b.name === "Bosch");
-      expect(hyundai).toBeDefined();
-      expect(hyundai?.logoUrl).toBeNull();
+      const tata = brands.find((b) => b.name.includes("Tata") || b.name === "Uno Minda");
+      expect(tata).toBeDefined();
+      expect(tata?.logoUrl).toBeNull();
     });
   });
 

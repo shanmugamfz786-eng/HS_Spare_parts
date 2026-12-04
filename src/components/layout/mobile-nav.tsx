@@ -13,7 +13,7 @@ import {
   PhoneCall,
   ShieldCheck,
 } from "lucide-react";
-import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
+import { NAVBAR_CATEGORIES, type NavCategoryItem, ensureStockClearanceAtEnd } from "@/lib/constants/navigation";
 
 interface MobileNavProps {
   isOpen: boolean;
@@ -21,8 +21,23 @@ interface MobileNavProps {
 }
 
 export function MobileNav({ isOpen, onClose }: MobileNavProps) {
+  const [categories, setCategories] = useState<NavCategoryItem[]>(() =>
+    ensureStockClearanceAtEnd(NAVBAR_CATEGORIES)
+  );
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Sync live categories from API
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCategories(ensureStockClearanceAtEnd(data));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Lock body scroll when drawer is open
   useEffect(() => {
@@ -118,7 +133,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
               Parts Categories
             </span>
             <ul className="space-y-1">
-              {NAVBAR_CATEGORIES.map((category) => {
+              {categories.map((category) => {
                 const hasSub = category.subcategories && category.subcategories.length > 0;
                 const isExpanded = expandedCategory === category.id;
 

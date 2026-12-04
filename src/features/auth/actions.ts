@@ -200,7 +200,7 @@ export async function loginAction(
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
-    if (message.startsWith("DATABASE_UNAVAILABLE")) {
+    if (message.startsWith("DATABASE_UNAVAILABLE") || !(err instanceof Error)) {
       return {
         success: false,
         error: "Database service is temporarily unavailable. Please try again shortly.",

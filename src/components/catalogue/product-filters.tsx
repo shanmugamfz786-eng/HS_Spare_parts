@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   X,
@@ -47,6 +47,19 @@ export function ProductFilters({
   // Local state for price inputs
   const [minPriceInput, setMinPriceInput] = useState(activeMinPrice);
   const [maxPriceInput, setMaxPriceInput] = useState(activeMaxPrice);
+
+  // Live categories & subcategories from API
+  const [categoriesList, setCategoriesList] = useState(NAVBAR_CATEGORIES);
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCategoriesList(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Helper to update URL query params
   function updateFilters(updates: Record<string, string | null>) {
@@ -432,7 +445,7 @@ export function ProductFilters({
         </h3>
 
         <ul className="space-y-1 text-xs">
-          {NAVBAR_CATEGORIES.filter((c) => !c.isDirectLink).map((cat) => {
+          {categoriesList.filter((c) => !c.isDirectLink).map((cat) => {
             const isCatSelected = activeCategory.toLowerCase() === cat.slug.toLowerCase();
             return (
               <li key={cat.id}>

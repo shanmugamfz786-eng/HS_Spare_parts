@@ -39,7 +39,9 @@ export function CartItemRow({ item, onUpdateQuantity, onRemove }: CartItemRowPro
 
   return (
     <div
-      className={`p-4 sm:p-5 rounded-xl bg-white border transition-all shadow-xs ${
+      className={`p-4 sm:p-5 rounded-2xl bg-white border transition-all shadow-xs ${
+        isPending ? "opacity-70" : ""
+      } ${
         !item.inStock
           ? "border-red-300 bg-red-50/30"
           : item.hasStockWarning
@@ -101,7 +103,7 @@ export function CartItemRow({ item, onUpdateQuantity, onRemove }: CartItemRowPro
               type="button"
               onClick={handleDecrement}
               disabled={isPending || item.quantity <= 1 || !item.inStock}
-              className="w-7 h-7 rounded bg-white border border-gray-200 flex items-center justify-center text-gray-700 hover:border-ember disabled:opacity-40 transition-colors shadow-2xs"
+              className="w-7 h-7 rounded bg-white border border-gray-200 flex items-center justify-center text-gray-700 hover:border-ember disabled:opacity-40 transition-colors shadow-2xs cursor-pointer disabled:cursor-not-allowed"
               aria-label="Decrease quantity"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -113,7 +115,7 @@ export function CartItemRow({ item, onUpdateQuantity, onRemove }: CartItemRowPro
               type="button"
               onClick={handleIncrement}
               disabled={isPending || item.quantity >= 10 || !item.inStock}
-              className="w-7 h-7 rounded bg-white border border-gray-200 flex items-center justify-center text-gray-700 hover:border-ember disabled:opacity-40 transition-colors shadow-2xs"
+              className="w-7 h-7 rounded bg-white border border-gray-200 flex items-center justify-center text-gray-700 hover:border-ember disabled:opacity-40 transition-colors shadow-2xs cursor-pointer disabled:cursor-not-allowed"
               aria-label="Increase quantity"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -135,7 +137,7 @@ export function CartItemRow({ item, onUpdateQuantity, onRemove }: CartItemRowPro
             type="button"
             onClick={handleRemove}
             disabled={isPending}
-            className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-40"
+            className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-40 cursor-pointer"
             title="Remove item"
             aria-label={`Remove ${item.name}`}
           >

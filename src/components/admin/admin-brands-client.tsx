@@ -31,13 +31,13 @@ import {
   Snowflake,
   Cog,
   Flame,
-  ArrowUpRight,
+  Trash2,
 } from "lucide-react";
 import { AdminSingleImageUploader } from "./admin-single-image-uploader";
 import {
   updateAdminBrandLogoAction,
   createAdminBrandAction,
-  createAdminSubcategoryAction,
+  deleteAdminBrandAction,
 } from "@/features/admin/actions";
 import { CLOUDINARY_FOLDERS } from "@/lib/cloudinary-shared";
 import type {
@@ -45,7 +45,14 @@ import type {
   AdminCategoryItem,
   AdminProductListItem,
 } from "@/features/admin/service";
-import { NAVBAR_CATEGORIES, type NavCategoryItem } from "@/lib/constants/navigation";
+import {
+  NAVBAR_CATEGORIES,
+  type NavCategoryItem,
+  isCategoryDeleted,
+  isSubcategoryDeleted,
+  unregisterCustomSubcategory,
+  ensureStockClearanceAtEnd,
+} from "@/lib/constants/navigation";
 import {
   APPROVED_CATEGORIES,
   resolveCanonicalCategorySlug,
@@ -171,19 +178,38 @@ const BRAND_METADATA_MAP: Record<string, BrandMeta> = {
     categoryGroup: "oem_genuine",
     origin: "India",
   },
-  "toyota-genuine": {
-    keywords: ["toyota genuine", "toyota genuine parts"],
-    oemBrandName: "Toyota Genuine Parts",
-    categoryGroup: "oem_genuine",
-    origin: "Japan",
+  "lumax": {
+    keywords: ["lumax", "headlight", "tail light", "lamp", "lighting"],
+    oemBrandName: "Lumax",
+    categoryGroup: "aftermarket",
+    origin: "India",
   },
-  "honda-genuine": {
-    keywords: ["honda genuine", "honda genuine parts"],
-    oemBrandName: "Honda Genuine Parts",
-    categoryGroup: "oem_genuine",
-    origin: "Japan",
+  "uno-minda": {
+    keywords: ["minda", "uno minda", "switch", "horn", "relay", "light"],
+    oemBrandName: "Uno Minda",
+    categoryGroup: "aftermarket",
+    origin: "India",
+  },
+  "tvs-girling": {
+    keywords: ["tvs", "girling", "brake", "caliper", "pad"],
+    oemBrandName: "TVS Girling",
+    categoryGroup: "aftermarket",
+    origin: "India",
+  },
+  "motherson": {
+    keywords: ["motherson", "mirror", "rear view", "wiring"],
+    oemBrandName: "Motherson",
+    categoryGroup: "aftermarket",
+    origin: "India",
   },
 };
+
+const NON_INDIAN_BRANDS = new Set([
+  "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+  "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+  "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+  "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia"
+]);
 
 // Category icon helper
 function getCategoryIcon(catSlug: string) {
@@ -211,7 +237,16 @@ export function AdminBrandsClient({
   initialProducts = [],
 }: AdminBrandsClientProps) {
   const searchParams = useSearchParams();
-  const [brands, setBrands] = useState<AdminBrandItem[]>(initialBrands);
+
+  const filteredInitialBrands = useMemo(() => {
+    return initialBrands.filter(
+      (b) =>
+        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
+        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
+    );
+  }, [initialBrands]);
+
+  const [brands, setBrands] = useState<AdminBrandItem[]>(filteredInitialBrands);
   const [products] = useState<AdminProductListItem[]>(initialProducts);
 
   // Active View Mode: 'explorer' (Categories & Parts inside Selected Brand) | 'logos' (Emblem Grid)
@@ -219,7 +254,9 @@ export function AdminBrandsClient({
 
   // Selected Brand for Deep-Dive Explorer
   const [selectedBrandSlug, setSelectedBrandSlug] = useState<string>(() => {
-    return initialBrands[0]?.slug || "maruti-suzuki";
+    const hasMaruti = filteredInitialBrands.some((b) => b.slug === "maruti-suzuki");
+    if (hasMaruti) return "maruti-suzuki";
+    return filteredInitialBrands[0]?.slug || "maruti-suzuki";
   });
 
   // Filters
@@ -231,8 +268,26 @@ export function AdminBrandsClient({
 
   // Expanded Subcategories cards (to see mapped spare parts directly under subcategory)
   const [expandedSubcategoryCards, setExpandedSubcategoryCards] = useState<Record<string, boolean>>({});
-  // Selected Subcategory filter per category (to filter the table below to that subcategory)
-  const [selectedSubcategoryFilter, setSelectedSubcategoryFilter] = useState<Record<string, string | null>>({});
+
+  // Categories list directly from server props (where deleted categories & subcategories are already stripped)
+  const categoriesList: NavCategoryItem[] = useMemo(() => {
+    const list: NavCategoryItem[] = [];
+
+    for (const initCat of initialCategories) {
+      if (isCategoryDeleted(initCat.slug) || isCategoryDeleted(resolveCanonicalCategorySlug(initCat.slug))) continue;
+      const subs = Array.isArray(initCat.subcategories) ? [...initCat.subcategories] : [];
+
+      list.push({
+        id: initCat.id,
+        name: initCat.name,
+        slug: initCat.slug,
+        href: `/categories/${initCat.slug}`,
+        subcategories: subs.filter((s) => !isSubcategoryDeleted(initCat.slug, s.slug)),
+      });
+    }
+
+    return ensureStockClearanceAtEnd(list);
+  }, [initialCategories]);
 
   // Synchronize brand and category from URL query parameters (e.g. returning from product creation)
   useEffect(() => {
@@ -266,13 +321,6 @@ export function AdminBrandsClient({
     }));
   };
 
-  const handleSelectSubcategoryFilter = (catSlug: string, subSlug: string | null) => {
-    setSelectedSubcategoryFilter((prev) => ({
-      ...prev,
-      [catSlug]: prev[catSlug] === subSlug ? null : subSlug,
-    }));
-  };
-
   // Modals state for Edit Logo
   const [activeBrandForLogo, setActiveBrandForLogo] = useState<AdminBrandItem | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -292,14 +340,11 @@ export function AdminBrandsClient({
   const [newBrandStorageKey, setNewBrandStorageKey] = useState<string | null>(null);
   const [newBrandUploadReceipt, setNewBrandUploadReceipt] = useState<string | null>(null);
 
-  // Add Subcategory Modal State
-  const [addSubcategoryModalOpen, setAddSubcategoryModalOpen] = useState(false);
-  const [activeCategoryForSub, setActiveCategoryForSub] = useState<NavCategoryItem | null>(null);
-  const [newSubName, setNewSubName] = useState("");
-  const [newSubSlug, setNewSubSlug] = useState("");
-  const [newSubDescription, setNewSubDescription] = useState("");
-  const [isSubmittingSub, setIsSubmittingSub] = useState(false);
-  const [subActionError, setSubActionError] = useState<string | null>(null);
+  // Delete Brand Modal State
+  const [brandToDelete, setBrandToDelete] = useState<AdminBrandItem | null>(null);
+  const [isDeletingBrand, setIsDeletingBrand] = useState(false);
+  const [deleteBrandError, setDeleteBrandError] = useState<string | null>(null);
+  const [deletedSubcategoriesSet, setDeletedSubcategoriesSet] = useState<Set<string>>(new Set());
   const [customSubcategoriesMap, setCustomSubcategoriesMap] = useState<Record<string, Array<{ name: string; slug: string }>>>({});
 
   // ---------------------------------------------------------------------------
@@ -377,16 +422,22 @@ export function AdminBrandsClient({
   // Subcategories retrieval helper
   const getSubcategoriesForCategory = (catSlug: string) => {
     const canon = resolveCanonicalCategorySlug(catSlug);
-    const navMatch = NAVBAR_CATEGORIES.find(
+    const catLower = catSlug.toLowerCase();
+    const canonLower = canon.toLowerCase();
+
+    // 1. Check in initialCategories (from server where deleted subcategories are already stripped)
+    const initMatch = initialCategories.find(
       (c) =>
-        c.slug === catSlug ||
-        c.slug === canon ||
-        resolveCanonicalCategorySlug(c.slug) === canon ||
-        c.id === catSlug
+        c.slug.toLowerCase() === catLower ||
+        c.slug.toLowerCase() === canonLower ||
+        resolveCanonicalCategorySlug(c.slug).toLowerCase() === canonLower ||
+        c.id.toLowerCase() === catLower
     );
-    const baseSubs = navMatch?.subcategories && navMatch.subcategories.length > 0
-      ? [...navMatch.subcategories]
-      : (APPROVED_CATEGORIES.find((c) => c.slug === catSlug || c.slug === canon)?.subcategories || []);
+
+    let baseSubs: Array<{ name: string; slug: string; description?: string }> = [];
+    if (initMatch && Array.isArray(initMatch.subcategories)) {
+      baseSubs = [...initMatch.subcategories];
+    }
 
     const dynamicAdded = customSubcategoriesMap[catSlug] || customSubcategoriesMap[canon] || [];
     const combined = [...baseSubs];
@@ -395,7 +446,12 @@ export function AdminBrandsClient({
         combined.push(d);
       }
     }
-    return combined;
+    return combined.filter(
+      (s) =>
+        !isSubcategoryDeleted(catSlug, s.slug) &&
+        !deletedSubcategoriesSet.has(`${catLower}:${s.slug.toLowerCase()}`) &&
+        !deletedSubcategoriesSet.has(`${canonLower}:${s.slug.toLowerCase()}`)
+    );
   };
 
   // Helper: Query products for Category under Selected Brand
@@ -439,10 +495,17 @@ export function AdminBrandsClient({
 
   // Toggle Category Accordion
   const toggleCategoryExpand = (catSlug: string) => {
-    setExpandedCategorySlugs((prev) => ({
-      ...prev,
-      [catSlug]: !prev[catSlug],
-    }));
+    const sLower = catSlug.toLowerCase();
+    const canon = resolveCanonicalCategorySlug(sLower).toLowerCase();
+    setExpandedCategorySlugs((prev) => {
+      const currentState = Boolean(prev[catSlug] || prev[sLower] || prev[canon]);
+      return {
+        ...prev,
+        [catSlug]: !currentState,
+        [sLower]: !currentState,
+        [canon]: !currentState,
+      };
+    });
   };
 
   const expandAllCategories = () => {
@@ -572,75 +635,36 @@ export function AdminBrandsClient({
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // Add Subcategory Modal Actions
-  // ---------------------------------------------------------------------------
-  const openAddSubcategoryModal = (cat: NavCategoryItem) => {
-    setActiveCategoryForSub(cat);
-    setNewSubName("");
-    setNewSubSlug("");
-    setNewSubDescription("");
-    setSubActionError(null);
-    setAddSubcategoryModalOpen(true);
-  };
-
-  const closeAddSubcategoryModal = () => {
-    setAddSubcategoryModalOpen(false);
-    setActiveCategoryForSub(null);
-    setNewSubName("");
-    setNewSubSlug("");
-    setNewSubDescription("");
-    setSubActionError(null);
-  };
-
-  const handleCreateSubcategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeCategoryForSub) return;
-    if (!newSubName.trim()) {
-      setSubActionError("Please enter a subcategory name.");
-      return;
-    }
-
-    const cleanSlug =
-      newSubSlug.trim() ||
-      newSubName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
-    setIsSubmittingSub(true);
-    setSubActionError(null);
+  const handleConfirmDeleteBrand = async () => {
+    if (!brandToDelete) return;
+    setIsDeletingBrand(true);
+    setDeleteBrandError(null);
 
     try {
-      const res = await createAdminSubcategoryAction({
-        categorySlug: activeCategoryForSub.slug,
-        name: newSubName.trim(),
-        slug: cleanSlug,
-        description: newSubDescription.trim() || undefined,
-      });
-
-      if (!res.success || !res.data) {
-        throw new Error(res.error || "Failed to create subcategory.");
+      const res = await deleteAdminBrandAction(brandToDelete.id || brandToDelete.slug);
+      if (!res.success) {
+        setDeleteBrandError(res.error || "Failed to delete brand.");
+        return;
       }
 
-      const created = { name: res.data.name, slug: res.data.slug };
-      const catSlug = activeCategoryForSub.slug;
+      const deletedSlug = brandToDelete.slug.toLowerCase();
+      const deletedId = brandToDelete.id.toLowerCase();
+      const updatedBrands = brands.filter((b) => b.slug.toLowerCase() !== deletedSlug && b.id.toLowerCase() !== deletedId);
+      setBrands(updatedBrands);
 
-      setCustomSubcategoriesMap((prev) => ({
-        ...prev,
-        [catSlug]: [...(prev[catSlug] || []), created],
-      }));
+      if (selectedBrandSlug.toLowerCase() === deletedSlug) {
+        if (updatedBrands[0]) {
+          setSelectedBrandSlug(updatedBrands[0].slug);
+        }
+      }
 
-      // Automatically expand category to reveal the new subcategory
-      setExpandedCategorySlugs((prev) => ({
-        ...prev,
-        [catSlug]: true,
-      }));
-
-      setActionSuccess(`Subcategory "${created.name}" created under ${activeCategoryForSub.name}!`);
-      closeAddSubcategoryModal();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Subcategory creation failed.";
-      setSubActionError(msg);
+      setActionSuccess(`Brand "${brandToDelete.name}" deleted successfully!`);
+      setTimeout(() => setActionSuccess(null), 5000);
+      setBrandToDelete(null);
+    } catch (err: unknown) {
+      setDeleteBrandError(err instanceof Error ? err.message : "Unexpected error during brand deletion.");
     } finally {
-      setIsSubmittingSub(false);
+      setIsDeletingBrand(false);
     }
   };
 
@@ -652,7 +676,7 @@ export function AdminBrandsClient({
     let covered = 0;
     let missing = 0;
 
-    NAVBAR_CATEGORIES.forEach((cat) => {
+    categoriesList.forEach((cat) => {
       const parts = getProductsForCategory(cat.slug);
       if (parts.length > 0) {
         covered++;
@@ -664,7 +688,7 @@ export function AdminBrandsClient({
     return {
       coveredCount: covered,
       missingCount: missing,
-      totalCategories: NAVBAR_CATEGORIES.length,
+      totalCategories: categoriesList.length,
     };
   }, [selectedBrand, productsForSelectedBrand]);
 
@@ -699,11 +723,10 @@ export function AdminBrandsClient({
             <button
               type="button"
               onClick={() => setViewMode("explorer")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                viewMode === "explorer"
-                  ? "bg-white text-gray-900 shadow-2xs"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewMode === "explorer"
+                ? "bg-white text-gray-900 shadow-2xs"
+                : "text-gray-600 hover:text-gray-900"
+                }`}
             >
               <FolderTree className="w-3.5 h-3.5 text-ember" />
               <span>Brand Explorer</span>
@@ -712,11 +735,10 @@ export function AdminBrandsClient({
             <button
               type="button"
               onClick={() => setViewMode("logos")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                viewMode === "logos"
-                  ? "bg-white text-gray-900 shadow-2xs"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewMode === "logos"
+                ? "bg-white text-gray-900 shadow-2xs"
+                : "text-gray-600 hover:text-gray-900"
+                }`}
             >
               <Grid className="w-3.5 h-3.5 text-ember" />
               <span>Logos Directory</span>
@@ -776,11 +798,10 @@ export function AdminBrandsClient({
                   key={grp.id}
                   type="button"
                   onClick={() => setBrandGroupFilter(grp.id)}
-                  className={`text-[11px] px-2.5 py-1 rounded-lg font-bold shrink-0 transition-all cursor-pointer ${
-                    brandGroupFilter === grp.id
-                      ? "bg-gray-900 text-white shadow-xs"
-                      : "bg-gray-100 hover:bg-gray-200 text-gray-600"
-                  }`}
+                  className={`text-[11px] px-2.5 py-1 rounded-lg font-bold shrink-0 transition-all cursor-pointer ${brandGroupFilter === grp.id
+                    ? "bg-gray-900 text-white shadow-xs"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-600"
+                    }`}
                 >
                   {grp.label}
                 </button>
@@ -799,11 +820,10 @@ export function AdminBrandsClient({
                     key={brand.id}
                     type="button"
                     onClick={() => setSelectedBrandSlug(brand.slug)}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all cursor-pointer border ${
-                      isSelected
-                        ? "bg-ember/5 border-ember/60 shadow-xs ring-1 ring-ember/20"
-                        : "bg-white hover:bg-gray-50/80 border-gray-100 hover:border-gray-200"
-                    }`}
+                    className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all cursor-pointer border ${isSelected
+                      ? "bg-ember/5 border-ember/60 shadow-xs ring-1 ring-ember/20"
+                      : "bg-white hover:bg-gray-50/80 border-gray-100 hover:border-gray-200"
+                      }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {/* Emblem Box */}
@@ -824,14 +844,10 @@ export function AdminBrandsClient({
                       {/* Brand Titles */}
                       <div className="min-w-0">
                         <span
-                          className={`text-xs font-bold block truncate leading-tight ${
-                            isSelected ? "text-ember" : "text-gray-900"
-                          }`}
+                          className={`text-xs font-bold block truncate leading-tight ${isSelected ? "text-ember" : "text-gray-900"
+                            }`}
                         >
                           {brand.name}
-                        </span>
-                        <span className="text-[10px] text-gray-400 font-medium block truncate">
-                          {meta?.origin || "Automotive Component"}
                         </span>
                       </div>
                     </div>
@@ -839,13 +855,12 @@ export function AdminBrandsClient({
                     {/* Part Count Badge */}
                     <div className="shrink-0 pl-2">
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                          brandPartsCount > 0
-                            ? isSelected
-                              ? "bg-ember text-white"
-                              : "bg-emerald-100 text-emerald-800"
-                            : "bg-gray-100 text-gray-400"
-                        }`}
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${brandPartsCount > 0
+                          ? isSelected
+                            ? "bg-ember text-white"
+                            : "bg-emerald-100 text-emerald-800"
+                          : "bg-gray-100 text-gray-400"
+                          }`}
                       >
                         {brandPartsCount} {brandPartsCount === 1 ? "part" : "parts"}
                       </span>
@@ -895,52 +910,10 @@ export function AdminBrandsClient({
                     </div>
 
                     <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
-                          {selectedBrand.name}
-                        </h2>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-ember/10 text-ember uppercase tracking-wider">
-                          {selectedBrandMeta?.origin || "Global Specialist"}
-                        </span>
-                        {selectedBrandMeta?.categoryGroup === "car_make" && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 uppercase tracking-wider">
-                            Vehicle OEM
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Slug: <span className="font-mono text-gray-700">{selectedBrand.slug}</span> • Showing categories calibrated for this manufacturer.
-                      </p>
+                      <h2 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
+                        {selectedBrand.name}
+                      </h2>
                     </div>
-                  </div>
-
-                  {/* Actions & Live Links */}
-                  <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => openEditLogoModal(selectedBrand)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 hover:border-gray-300 bg-white text-gray-700 hover:text-gray-900 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <Edit2 className="w-3.5 h-3.5 text-gray-400" />
-                      <span>Edit Logo</span>
-                    </button>
-
-                    <Link
-                      href={`/search?make=${encodeURIComponent(selectedBrand.name)}`}
-                      target="_blank"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-gray-200 hover:border-gray-300 bg-white text-gray-700 hover:text-ember text-xs font-bold transition-colors shadow-2xs"
-                    >
-                      <span>Storefront</span>
-                      <ArrowUpRight className="w-3 h-3 text-gray-400" />
-                    </Link>
-
-                    <Link
-                      href={`/admin/products/new?make=${encodeURIComponent(selectedBrand.name)}&brand=${encodeURIComponent(selectedBrandMeta?.oemBrandName || selectedBrand.name)}`}
-                      className="btn-primary text-xs py-1.5 px-3.5 rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>+ Add Part for {selectedBrand.name}</span>
-                    </Link>
                   </div>
                 </div>
 
@@ -983,68 +956,22 @@ export function AdminBrandsClient({
                   </div>
                 </div>
 
-                {/* Controls Bar: Parts Filter & Category Toggles */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={expandAllCategories}
-                      className="text-[11px] font-bold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                    >
-                      Expand All
-                    </button>
-                    <span className="text-gray-300">|</span>
-                    <button
-                      type="button"
-                      onClick={collapseAllCategories}
-                      className="text-[11px] font-bold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                    >
-                      Collapse All
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={showOnlyGaps}
-                        onChange={(e) => setShowOnlyGaps(e.target.checked)}
-                        className="rounded border-gray-300 text-ember focus:ring-ember h-4 w-4"
-                      />
-                      <span>Show Missing Gaps Only</span>
-                    </label>
-
-                    <div className="relative w-44">
-                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <input
-                        type="text"
-                        value={partsSearch}
-                        onChange={(e) => setPartsSearch(e.target.value)}
-                        placeholder="Filter parts..."
-                        className="w-full pl-8 pr-2.5 py-1 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-ember"
-                      />
-                    </div>
-                  </div>
-                </div>
-
                 {/* Categories & Mapped Spare Parts List */}
                 <div className="space-y-3.5">
-                  {NAVBAR_CATEGORIES.map((cat) => {
+                  {categoriesList.map((cat) => {
                     const catParts = getProductsForCategory(cat.slug);
                     const hasParts = catParts.length > 0;
-                    const isExpanded = Boolean(expandedCategorySlugs[cat.slug]);
+                    const isExpanded = Boolean(
+                      expandedCategorySlugs[cat.slug] ||
+                      expandedCategorySlugs[cat.slug.toLowerCase()] ||
+                      expandedCategorySlugs[resolveCanonicalCategorySlug(cat.slug).toLowerCase()]
+                    );
                     const subcategories = getSubcategoriesForCategory(cat.slug);
                     const IconComponent = getCategoryIcon(cat.slug);
 
                     if (showOnlyGaps && hasParts) return null;
 
-                    const selectedSubSlug = selectedSubcategoryFilter[cat.slug] || null;
-
                     const filteredCatParts = catParts.filter((p) => {
-                      if (selectedSubSlug) {
-                        const partsForSub = getProductsForSubcategory(cat.slug, selectedSubSlug);
-                        if (!partsForSub.some((subP) => subP.id === p.id)) return false;
-                      }
                       if (partsSearch.trim()) {
                         return (
                           p.name.toLowerCase().includes(partsSearch.toLowerCase()) ||
@@ -1070,11 +997,10 @@ export function AdminBrandsClient({
                     return (
                       <div
                         key={cat.id}
-                        className={`bg-white rounded-2xl border transition-all overflow-hidden ${
-                          hasParts
-                            ? "border-gray-200/90 shadow-2xs"
-                            : "border-dashed border-amber-300 bg-amber-50/15"
-                        }`}
+                        className={`bg-white rounded-2xl border transition-all overflow-hidden ${hasParts
+                          ? "border-gray-200/90 shadow-2xs"
+                          : "border-dashed border-amber-300 bg-amber-50/15"
+                          }`}
                       >
                         {/* Category Card Header */}
                         <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100">
@@ -1110,19 +1036,6 @@ export function AdminBrandsClient({
                           <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openAddSubcategoryModal(cat);
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-gray-200 hover:border-ember bg-white hover:bg-orange-50/50 text-gray-700 hover:text-ember transition-all shadow-2xs cursor-pointer"
-                              title={`Create new subcategory under ${cat.name}`}
-                            >
-                              <Plus className="w-3.5 h-3.5 text-ember stroke-[2.5]" />
-                              <span>Add Subcategory</span>
-                            </button>
-
-                            <button
-                              type="button"
                               onClick={() => toggleCategoryExpand(cat.slug)}
                               className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
                               title={isExpanded ? "Collapse Category" : "Expand Subcategories"}
@@ -1156,7 +1069,6 @@ export function AdminBrandsClient({
                                   const subParts = getProductsForSubcategory(cat.slug, sub.slug);
                                   const subHas = subParts.length > 0;
                                   const isSubExpanded = Boolean(expandedSubcategoryCards[`${cat.slug}:${sub.slug}`]);
-                                  const isSelectedFilter = selectedSubcategoryFilter[cat.slug] === sub.slug;
 
                                   const uploadUrl = `/admin/products/new?category=${cat.slug}&subcategoryId=${sub.slug}&make=${encodeURIComponent(selectedBrand.name)}&brand=${encodeURIComponent(selectedBrandMeta?.oemBrandName || selectedBrand.name)}&returnTo=${encodeURIComponent(`/admin/brands?brand=${selectedBrand.slug}&category=${cat.slug}`)}`;
 
@@ -1164,9 +1076,7 @@ export function AdminBrandsClient({
                                     <div
                                       key={sub.slug}
                                       className={`rounded-xl border transition-all overflow-hidden ${
-                                        isSelectedFilter
-                                          ? "bg-amber-50/40 border-ember ring-2 ring-ember/20 shadow-xs"
-                                          : subHas
+                                        subHas
                                           ? "bg-white border-emerald-200 shadow-2xs hover:border-emerald-400"
                                           : "bg-white border-dashed border-gray-300 hover:border-amber-400 hover:bg-amber-50/20"
                                       }`}
@@ -1208,16 +1118,17 @@ export function AdminBrandsClient({
 
                                           <Link
                                             href={uploadUrl}
-                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all shadow-2xs ${
-                                              subHas
-                                                ? "bg-gray-50 hover:bg-orange-50 text-gray-700 hover:text-ember border border-gray-200 hover:border-ember"
-                                                : "bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300"
-                                            }`}
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all shadow-2xs ${subHas
+                                              ? "bg-gray-50 hover:bg-orange-50 text-gray-700 hover:text-ember border border-gray-200 hover:border-ember"
+                                              : "bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300"
+                                              }`}
                                             title={`Upload ${sub.name} for ${selectedBrand.name}`}
                                           >
                                             <Plus className="w-3 h-3 stroke-[2.5]" />
                                             <span>Upload</span>
                                           </Link>
+
+
                                         </div>
                                       </div>
 
@@ -1226,13 +1137,6 @@ export function AdminBrandsClient({
                                         <div className="px-2.5 pb-2.5 pt-1 border-t border-gray-100 bg-gray-50/60 space-y-1.5">
                                           <div className="flex items-center justify-between text-[10px] text-gray-500 font-semibold pt-1">
                                             <span>Parts in {sub.name}:</span>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleSelectSubcategoryFilter(cat.slug, sub.slug)}
-                                              className="text-ember hover:underline font-bold cursor-pointer"
-                                            >
-                                              {isSelectedFilter ? "Viewing in table" : "Filter table below"}
-                                            </button>
                                           </div>
                                           {subParts.map((sp) => (
                                             <div
@@ -1283,62 +1187,8 @@ export function AdminBrandsClient({
                               </div>
                             </div>
 
-                            {/* Subcategory Filter Pills Row for Table */}
-                            {catParts.length > 0 && (
-                              <div className="flex items-center justify-between flex-wrap gap-2 pt-2 pb-1 border-t border-gray-200/60">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[11px] font-bold text-gray-600 mr-1 flex items-center gap-1">
-                                    <Filter className="w-3 h-3 text-ember" />
-                                    <span>Filter Table:</span>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectSubcategoryFilter(cat.slug, null)}
-                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                                      !selectedSubSlug
-                                        ? "bg-gray-900 text-white shadow-2xs"
-                                        : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
-                                    }`}
-                                  >
-                                    All Parts ({catParts.length})
-                                  </button>
-                                  {subcategories.map((sub) => {
-                                    const count = getProductsForSubcategory(cat.slug, sub.slug).length;
-                                    if (count === 0) return null;
-                                    const isSelected = selectedSubSlug === sub.slug;
-                                    return (
-                                      <button
-                                        key={sub.slug}
-                                        type="button"
-                                        onClick={() => handleSelectSubcategoryFilter(cat.slug, sub.slug)}
-                                        className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
-                                          isSelected
-                                            ? "bg-ember text-white shadow-2xs"
-                                            : "bg-white text-gray-700 border border-gray-200 hover:border-gray-300 hover:bg-gray-50"
-                                        }`}
-                                      >
-                                        <span>{sub.name}</span>
-                                        <span className={`px-1.5 py-0.2 rounded-full text-[9px] ${isSelected ? "bg-white/20 text-white" : "bg-emerald-50 text-emerald-700"}`}>
-                                          {count}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                                {selectedSubSlug && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectSubcategoryFilter(cat.slug, null)}
-                                    className="text-[10px] text-gray-500 hover:text-ember font-bold underline cursor-pointer"
-                                  >
-                                    Clear Filter
-                                  </button>
-                                )}
-                              </div>
-                            )}
-
                             {/* Mapped Parts Table */}
-                            {filteredCatParts.length > 0 ? (
+                            {filteredCatParts.length > 0 && (
                               <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-2xs">
                                 <table className="w-full text-left text-xs">
                                   <thead className="bg-gray-50/80 text-gray-500 font-bold border-b border-gray-100">
@@ -1417,23 +1267,6 @@ export function AdminBrandsClient({
                                   </tbody>
                                 </table>
                               </div>
-                            ) : (
-                              <div className="bg-amber-50/80 border border-dashed border-amber-300 rounded-xl p-4 text-center">
-                                <p className="text-xs font-bold text-amber-900">
-                                  {selectedSubSlug
-                                    ? `No parts mapped for selected subcategory yet.`
-                                    : `No ${cat.name} parts mapped for ${selectedBrand.name} yet.`}
-                                </p>
-                                <div className="mt-2">
-                                  <Link
-                                    href={`/admin/products/new?category=${cat.slug}&make=${encodeURIComponent(selectedBrand.name)}&brand=${encodeURIComponent(selectedBrandMeta?.oemBrandName || selectedBrand.name)}`}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-ember text-white text-xs font-bold shadow-xs hover:bg-ember-deep transition-colors"
-                                  >
-                                    <Plus className="w-3 h-3" />
-                                    <span>Upload {cat.name} for {selectedBrand.name}</span>
-                                  </Link>
-                                </div>
-                              </div>
                             )}
                           </div>
                         )}
@@ -1453,6 +1286,8 @@ export function AdminBrandsClient({
         </div>
       )}
 
+
+
       {/* ===================================================================== */}
       {/* VIEW MODE 2: ORIGINAL BRAND LOGOS & EMBLEMS DIRECTORY */}
       {/* ===================================================================== */}
@@ -1466,7 +1301,7 @@ export function AdminBrandsClient({
                 type="text"
                 value={brandSearch}
                 onChange={(e) => setBrandSearch(e.target.value)}
-                placeholder="Search brands by name or slug..."
+                placeholder="Search brands by name..."
                 className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
               />
             </div>
@@ -1486,8 +1321,21 @@ export function AdminBrandsClient({
               return (
                 <div
                   key={brand.id}
-                  className="bg-white rounded-2xl border border-gray-200/90 p-4 flex flex-col items-center text-center shadow-2xs hover:shadow-md transition-all group"
+                  className="bg-white rounded-2xl border border-gray-200/90 p-4 flex flex-col items-center text-center shadow-2xs hover:shadow-md transition-all group relative"
                 >
+                  {/* Delete Brand Quick Action */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrandToDelete(brand);
+                      setDeleteBrandError(null);
+                    }}
+                    className="absolute top-2.5 right-2.5 p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                    title={`Delete ${brand.name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+
                   {/* Emblem Circle */}
                   <div className="w-16 h-16 rounded-full border border-gray-200 bg-[#F8F9FA] flex items-center justify-center overflow-hidden mb-3 shadow-inner group-hover:border-ember transition-colors">
                     {brand.logoUrl ? (
@@ -1506,9 +1354,6 @@ export function AdminBrandsClient({
                   <h3 className="font-bold text-xs sm:text-sm text-gray-900 leading-tight">
                     {brand.name}
                   </h3>
-                  <span className="text-[10px] text-gray-400 font-mono mt-0.5">
-                    {brand.slug}
-                  </span>
 
                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full mt-2">
                     {brandPartsCount} parts
@@ -1535,6 +1380,18 @@ export function AdminBrandsClient({
                       <Layers className="w-3 h-3 text-ember" />
                       <span>View Categories</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBrandToDelete(brand);
+                        setDeleteBrandError(null);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete Brand</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -1542,6 +1399,8 @@ export function AdminBrandsClient({
           </div>
         </div>
       )}
+
+
 
       {/* ===================================================================== */}
       {/* EDIT BRAND LOGO MODAL */}
@@ -1562,7 +1421,6 @@ export function AdminBrandsClient({
                 Brand Logo Management
               </span>
               <h3 className="text-lg font-bold text-gray-900">{activeBrandForLogo.name}</h3>
-              <p className="text-xs text-gray-500 font-mono">Slug: {activeBrandForLogo.slug}</p>
             </div>
 
             {actionError && (
@@ -1635,6 +1493,8 @@ export function AdminBrandsClient({
         </div>
       )}
 
+
+
       {/* ===================================================================== */}
       {/* ADD BRAND MODAL */}
       {/* ===================================================================== */}
@@ -1676,26 +1536,12 @@ export function AdminBrandsClient({
                   required
                   value={newBrandName}
                   onChange={(e) => {
-                    setNewBrandName(e.target.value);
-                    if (!newBrandSlug || newBrandSlug === newBrandName.toLowerCase().replace(/[^a-z0-9]+/g, "-")) {
-                      setNewBrandSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
-                    }
+                    const val = e.target.value;
+                    setNewBrandName(val);
+                    setNewBrandSlug(val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
                   }}
                   placeholder="e.g. Isuzu Motors"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  URL Slug
-                </label>
-                <input
-                  type="text"
-                  value={newBrandSlug}
-                  onChange={(e) => setNewBrandSlug(e.target.value)}
-                  placeholder="e.g. isuzu-motors"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
                 />
               </div>
 
@@ -1738,125 +1584,117 @@ export function AdminBrandsClient({
         </div>
       )}
 
+
+
       {/* ===================================================================== */}
-      {/* ADD SUBCATEGORY MODAL */}
+      {/* DELETE BRAND CONFIRMATION MODAL */}
       {/* ===================================================================== */}
-      {addSubcategoryModalOpen && activeCategoryForSub && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-4">
+      {brandToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-gray-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="px-6 py-4 bg-red-50/70 border-b border-red-100 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-ember/10 flex items-center justify-center text-ember font-bold">
-                  <FolderTree className="w-5 h-5" />
+                <div className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-gray-900 tracking-tight">
-                    Add Subcategory
-                  </h3>
-                  <p className="text-[11px] text-gray-500">
-                    Create new component group under <strong>{activeCategoryForSub.name}</strong>
-                  </p>
+                  <h3 className="text-base font-bold text-gray-900">Delete Brand</h3>
+                  <p className="text-xs text-red-700">Remove brand from catalogue</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={closeAddSubcategoryModal}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-                aria-label="Close modal"
+                onClick={() => {
+                  if (!isDeletingBrand) setBrandToDelete(null);
+                }}
+                disabled={isDeletingBrand}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {subActionError && (
-              <div className="flex items-center gap-2 p-3 mb-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
-                <span>{subActionError}</span>
-              </div>
-            )}
+            {/* Content */}
+            <div className="p-6 space-y-4">
+              {deleteBrandError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-red-700 text-xs font-semibold">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{deleteBrandError}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleCreateSubcategory} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Parent Category
-                </label>
-                <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold text-gray-800 flex items-center gap-2 select-none">
-                  <span className="w-2 h-2 rounded-full bg-ember" />
-                  <span>{activeCategoryForSub.name}</span>
+              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
+                <div className="w-12 h-12 rounded-lg bg-white border border-gray-200 p-1 flex items-center justify-center overflow-hidden shrink-0">
+                  {brandToDelete.logoUrl ? (
+                    <img
+                      src={brandToDelete.logoUrl}
+                      alt={brandToDelete.name}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="font-bold text-sm text-gray-700">
+                      {brandToDelete.name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm text-gray-900">{brandToDelete.name}</h4>
+                  <span className="text-xs text-gray-500">
+                    {products.filter((p) => productMatchesBrand(p, brandToDelete)).length} mapped parts
+                  </span>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Subcategory Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newSubName}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNewSubName(val);
-                    if (!newSubSlug || newSubSlug === newSubName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")) {
-                      setNewSubSlug(val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
-                    }
-                  }}
-                  placeholder="e.g. Drive Shaft / Axle Shaft"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
-                  autoFocus
-                />
-              </div>
+              <p className="text-sm text-gray-700">
+                Are you sure you want to delete brand <span className="font-bold text-gray-900">&quot;{brandToDelete.name}&quot;</span>?
+              </p>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  URL Slug
-                </label>
-                <input
-                  type="text"
-                  value={newSubSlug}
-                  onChange={(e) => setNewSubSlug(e.target.value)}
-                  placeholder="e.g. drive-shaft-axle-shaft"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember"
-                />
-                <p className="text-[10px] text-gray-400 mt-1">
-                  Route: /categories/{activeCategoryForSub.slug}/{newSubSlug || "..."}
+              <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200/80 text-xs text-amber-900 space-y-1.5">
+                <p className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Catalogue Impact:</span>
+                </p>
+                <p className="text-amber-800 text-[11px] leading-relaxed">
+                  This brand will be removed from the catalogue, brands directory, and filter navigation. Mapped products will be safely detached.
                 </p>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Description <span className="text-gray-400 font-normal">(Optional)</span>
-                </label>
-                <textarea
-                  value={newSubDescription}
-                  onChange={(e) => setNewSubDescription(e.target.value)}
-                  rows={2}
-                  placeholder="Short note about components in this subcategory..."
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ember/20 focus:border-ember resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
+              {/* Actions */}
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={closeAddSubcategoryModal}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+                  onClick={() => setBrandToDelete(null)}
+                  disabled={isDeletingBrand}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
-                  type="submit"
-                  disabled={isSubmittingSub || !newSubName.trim()}
-                  className="btn-primary text-xs py-2 px-5 rounded-xl font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  type="button"
+                  onClick={handleConfirmDeleteBrand}
+                  disabled={isDeletingBrand}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs hover:shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isSubmittingSub && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>+ Create Subcategory</span>
+                  {isDeletingBrand ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Yes, Delete Brand</span>
+                    </>
+                  )}
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
+
+
     </div>
   );
 }

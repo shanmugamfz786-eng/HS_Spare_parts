@@ -12,9 +12,20 @@ import {
   Loader2,
   CheckCircle2,
   Plus,
+  CreditCard,
+  Smartphone,
+  Landmark,
+  Lock,
 } from "lucide-react";
 import { getCheckoutQuoteAction } from "@/features/checkout/actions";
 import { createOrderAction } from "@/features/orders/actions";
+import {
+  completeDemoPaymentAction,
+  getPaymentGatewayConfigAction,
+  initiateCheckoutPaymentAction,
+  verifyCashfreeReturnAction,
+  type PaymentGatewayConfigDTO,
+} from "@/features/payments/actions";
 import type { CheckoutQuoteDTO } from "@/features/checkout/schemas";
 import type { CustomerAddressDTO, CreateAddressInput } from "@/features/account/schemas";
 import { formatMoney } from "@/lib/money";
@@ -32,6 +43,19 @@ export default function CheckoutPage() {
   const [priceChangedNotice, setPriceChangedNotice] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [createdOrderRef, setCreatedOrderRef] = useState<string | null>(null);
+  const [paymentStatusLabel, setPaymentStatusLabel] = useState<"Paid" | "Pending Payment">("Pending Payment");
+
+  // Payment Gateway & Demo Modal state
+  const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfigDTO | null>(null);
+  const [selectedPayMethod, setSelectedPayMethod] = useState<"upi" | "card" | "netbanking">("upi");
+  const [demoGatewayModal, setDemoGatewayModal] = useState<{
+    orderId: string;
+    orderNumber: string;
+    amountMinor: number;
+    sessionId: string;
+  } | null>(null);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [paymentModalError, setPaymentModalError] = useState<string | null>(null);
 
   // New Address form modal state
   const [showAddressModal, setShowAddressModal] = useState(false);
@@ -92,6 +116,28 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     loadCheckoutData();
+    getPaymentGatewayConfigAction()
+      .then((cfg) => setGatewayConfig(cfg))
+      .catch(() => {});
+
+    // Handle Cashfree return redirect (?cf_order_id=...&order_id=...&order_ref=...)
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const cfOrderId = sp.get("cf_order_id");
+      const orderId = sp.get("order_id");
+      const orderRef = sp.get("order_ref");
+      if (cfOrderId && orderId && orderRef) {
+        verifyCashfreeReturnAction({ orderId, orderNumber: orderRef }).then((res) => {
+          if (res.success && res.paymentStatus === "succeeded") {
+            setCreatedOrderRef(orderRef);
+            setPaymentStatusLabel("Paid");
+            setIsSuccess(true);
+          } else if (res.error) {
+            setErrorMessage(res.error);
+          }
+        });
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -191,8 +237,31 @@ export default function CheckoutPage() {
         }
 
         if (res.data) {
-          setIsSuccess(true);
-          setCreatedOrderRef(res.data.orderNumber);
+          const order = res.data;
+          const payInit = await initiateCheckoutPaymentAction({
+            orderId: order.id,
+            idempotencyKey,
+          });
+
+          if (!payInit.success || !payInit.data) {
+            setCreatedOrderRef(order.orderNumber);
+            setPaymentStatusLabel("Pending Payment");
+            setIsSuccess(true);
+            return;
+          }
+
+          if (payInit.data.mode === "cashfree" && payInit.data.checkoutUrl) {
+            window.location.href = payInit.data.checkoutUrl;
+            return;
+          }
+
+          setDemoGatewayModal({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            amountMinor: order.totalMinor,
+            sessionId: payInit.data.paymentSessionId || payInit.data.providerPaymentId,
+          });
+          setPaymentModalError(null);
         }
       } catch (err: unknown) {
         console.error("[CheckoutPage] place order error:", err);
@@ -229,8 +298,14 @@ export default function CheckoutPage() {
           </div>
           <div className="flex justify-between items-center">
             <span className="text-xs text-gray-500">Status</span>
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-              Pending Payment
+            <span
+              className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                paymentStatusLabel === "Paid"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}
+            >
+              {paymentStatusLabel}
             </span>
           </div>
           <div className="flex justify-between items-center">
@@ -498,6 +573,67 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {/* Payment Gateway Selection */}
+            <div className="pt-3 border-t border-gray-100 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-ember" />
+                  <span>Payment Gateway</span>
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    gatewayConfig?.mode === "cashfree"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-amber-50 text-amber-700 border-amber-200"
+                  }`}
+                >
+                  {gatewayConfig?.mode === "cashfree" ? "Cashfree Active" : "Demo Test Mode"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayMethod("upi")}
+                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                    selectedPayMethod === "upi"
+                      ? "border-ember bg-orange-50/60 text-ember"
+                      : "border-gray-200 text-gray-600 hover:border-gray-300"
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>UPI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayMethod("card")}
+                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                    selectedPayMethod === "card"
+                      ? "border-ember bg-orange-50/60 text-ember"
+                      : "border-gray-200 text-gray-600 hover:border-gray-300"
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>Card</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayMethod("netbanking")}
+                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                    selectedPayMethod === "netbanking"
+                      ? "border-ember bg-orange-50/60 text-ember"
+                      : "border-gray-200 text-gray-600 hover:border-gray-300"
+                  }`}
+                >
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span>NetBanking</span>
+                </button>
+              </div>
+              <p className="text-[10px] text-gray-400">
+                {gatewayConfig?.label || "Cashfree Demo Payment Gateway (Test Mode)"}
+              </p>
+            </div>
+
             {/* Place Order CTA */}
             <button
               type="button"
@@ -524,7 +660,11 @@ export default function CheckoutPage() {
                 <span>Online Ordering Being Prepared</span>
               ) : (
                 <>
-                  <span>Place Order</span>
+                  <span>
+                    {gatewayConfig?.mode === "cashfree"
+                      ? "Proceed to Cashfree Pay"
+                      : "Proceed to Pay"}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -537,6 +677,116 @@ export default function CheckoutPage() {
           </div>
         </div>
       </div>
+
+      {/* Cashfree-Style Demo Payment Gateway Modal */}
+      {demoGatewayModal && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-gray-200 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="bg-[#0D2448] text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Cashfree Demo Checkout (Test Mode)
+                </p>
+                <h3 className="text-sm font-black mt-0.5">HS Spare Parts</h3>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] text-gray-300">Payable Amount</p>
+                <p className="text-base font-black font-mono">
+                  {formatMoney(demoGatewayModal.amountMinor)}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 flex items-center justify-between text-xs">
+                <span className="text-gray-500">Order Ref</span>
+                <span className="font-mono font-bold text-gray-900">
+                  {demoGatewayModal.orderNumber}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+                <p className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                  Selected Method:{" "}
+                  {selectedPayMethod === "upi"
+                    ? "UPI (GPay / PhonePe / Paytm)"
+                    : selectedPayMethod === "card"
+                    ? "Credit / Debit Card"
+                    : "NetBanking"}
+                </p>
+                <p className="text-[11px] text-gray-500 leading-relaxed">
+                  Cashfree API keys are not added yet, so this simulates a Cashfree payment session locally. Once you add{" "}
+                  <code className="text-[10px] bg-gray-100 px-1 py-0.5 rounded">CASHFREE_APP_ID</code> &amp;{" "}
+                  <code className="text-[10px] bg-gray-100 px-1 py-0.5 rounded">CASHFREE_SECRET_KEY</code>, it switches to live Cashfree automatically.
+                </p>
+              </div>
+
+              {paymentModalError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                  {paymentModalError}
+                </div>
+              )}
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isProcessingPayment}
+                  onClick={async () => {
+                    setIsProcessingPayment(true);
+                    setPaymentModalError(null);
+                    const res = await completeDemoPaymentAction({
+                      orderId: demoGatewayModal.orderId,
+                      outcome: "succeeded",
+                      methodLabel: selectedPayMethod.toUpperCase(),
+                    });
+                    setIsProcessingPayment(false);
+                    if (res.success) {
+                      setCreatedOrderRef(demoGatewayModal.orderNumber);
+                      setPaymentStatusLabel("Paid");
+                      setDemoGatewayModal(null);
+                      setIsSuccess(true);
+                    } else {
+                      setPaymentModalError(res.error || "Payment simulation failed.");
+                    }
+                  }}
+                  className="w-full btn-primary py-3 px-4 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isProcessingPayment ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Verifying Payment...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Pay {formatMoney(demoGatewayModal.amountMinor)} (Simulate Success)</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isProcessingPayment}
+                  onClick={async () => {
+                    setIsProcessingPayment(true);
+                    setPaymentModalError(null);
+                    await completeDemoPaymentAction({
+                      orderId: demoGatewayModal.orderId,
+                      outcome: "failed",
+                      methodLabel: selectedPayMethod.toUpperCase(),
+                    });
+                    setIsProcessingPayment(false);
+                    setPaymentModalError("Simulated payment failure. You can retry payment or view the order in My Orders.");
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Simulate Payment Failure
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal for adding address */}
       {showAddressModal && (

@@ -277,12 +277,12 @@ export const TOTAL_APPROVED_SUBCATEGORIES_COUNT = APPROVED_CATEGORIES.reduce(
 // ==============================================================================
 
 export const CATEGORY_SLUG_ALIASES: Record<string, string> = {
-  brake: "brake-system",
-  transmission: "clutch-transmission",
-  hvac: "cooling-system",
-  electrical: "electrical-parts",
-  "body-parts": "body-exterior",
-  accessories: "belts-hoses-bearings",
+  "brake-system": "brake",
+  "clutch-transmission": "transmission",
+  "cooling-system": "hvac",
+  "electrical-parts": "electrical",
+  "body-exterior": "body-parts",
+  "belts-hoses-bearings": "accessories",
 };
 
 export function resolveCanonicalCategorySlug(inputSlug: string): string {
@@ -291,47 +291,24 @@ export function resolveCanonicalCategorySlug(inputSlug: string): string {
 }
 
 // ==============================================================================
-// 3. MASTER BRANDS (AFTERMARKET LEADERS & CAR OEMS)
+// 3. MASTER BRANDS (INDIAN AUTOMOTIVE BRANDS & COMPONENT MANUFACTURERS)
 // ==============================================================================
 
 export const APPROVED_BRANDS: ApprovedBrand[] = [
   // 1. Popular Passenger Car Brands (Vehicle Manufacturers in India)
   { id: "brand-maruti-suzuki", code: "MSI", name: "Maruti Suzuki", slug: "maruti-suzuki", isOem: true, countryOfOrigin: "India" },
-  { id: "brand-hyundai", code: "HYU", name: "Hyundai", slug: "hyundai", isOem: true, countryOfOrigin: "South Korea" },
   { id: "brand-tata-motors", code: "TTM", name: "Tata Motors", slug: "tata-motors", isOem: true, countryOfOrigin: "India" },
   { id: "brand-mahindra", code: "MHD", name: "Mahindra", slug: "mahindra", isOem: true, countryOfOrigin: "India" },
-  { id: "brand-toyota", code: "TYT", name: "Toyota", slug: "toyota", isOem: true, countryOfOrigin: "Japan" },
-  { id: "brand-honda", code: "HND", name: "Honda", slug: "honda", isOem: true, countryOfOrigin: "Japan" },
-  { id: "brand-volkswagen", code: "VWG", name: "Volkswagen", slug: "volkswagen", isOem: true, countryOfOrigin: "Germany" },
-  { id: "brand-skoda", code: "SKD", name: "Skoda", slug: "skoda", isOem: true, countryOfOrigin: "Czech Republic" },
-  { id: "brand-kia", code: "KIA", name: "Kia", slug: "kia", isOem: true, countryOfOrigin: "South Korea" },
-  { id: "brand-ford", code: "FRD", name: "Ford", slug: "ford", isOem: true, countryOfOrigin: "USA" },
-  { id: "brand-renault", code: "RNT", name: "Renault", slug: "renault", isOem: true, countryOfOrigin: "France" },
-  { id: "brand-nissan", code: "NSN", name: "Nissan", slug: "nissan", isOem: true, countryOfOrigin: "Japan" },
-  { id: "brand-bmw", code: "BMW", name: "BMW", slug: "bmw", isOem: true, countryOfOrigin: "Germany" },
-  { id: "brand-mercedes-benz", code: "MBZ", name: "Mercedes-Benz", slug: "mercedes-benz", isOem: true, countryOfOrigin: "Germany" },
 
   // 2. Vehicle Manufacturer Genuine / OEM Brands
   { id: "brand-maruti-genuine", code: "MSZ", name: "Maruti Suzuki Genuine", slug: "maruti-suzuki-genuine", isOem: true, countryOfOrigin: "India" },
-  { id: "brand-hyundai-mobis", code: "MOB", name: "Hyundai Mobis", slug: "hyundai-mobis", isOem: true, countryOfOrigin: "South Korea" },
   { id: "brand-tata-genuine", code: "TAT", name: "Tata Genuine Parts", slug: "tata-genuine", isOem: true, countryOfOrigin: "India" },
-  { id: "brand-honda-genuine", code: "HON", name: "Honda Genuine Parts", slug: "honda-genuine", isOem: true, countryOfOrigin: "Japan" },
-  { id: "brand-toyota-genuine", code: "TOY", name: "Toyota Genuine Parts", slug: "toyota-genuine", isOem: true, countryOfOrigin: "Japan" },
   { id: "brand-mahindra-genuine", code: "MAH", name: "Mahindra Genuine Parts", slug: "mahindra-genuine", isOem: true, countryOfOrigin: "India" },
 
-  // 3. Leading Tier-1 Automotive Component Manufacturers & Aftermarket Specialists
-  { id: "brand-bosch", code: "BOS", name: "Bosch", slug: "bosch", isOem: false, countryOfOrigin: "Germany" },
-  { id: "brand-brembo", code: "BRE", name: "Brembo", slug: "brembo", isOem: false, countryOfOrigin: "Italy" },
-  { id: "brand-denso", code: "DEN", name: "DENSO", slug: "denso", isOem: false, countryOfOrigin: "Japan" },
-  { id: "brand-valeo", code: "VAL", name: "Valeo", slug: "valeo", isOem: false, countryOfOrigin: "France" },
-  { id: "brand-lumax", code: "LMX", name: "Lumax", slug: "lumax", isOem: false, countryOfOrigin: "India" },
+  // 3. Leading Indian Automotive Component Manufacturers & Aftermarket Specialists
   { id: "brand-uno-minda", code: "MIN", name: "Uno Minda", slug: "uno-minda", isOem: false, countryOfOrigin: "India" },
-  { id: "brand-gabriel", code: "GAB", name: "Gabriel", slug: "gabriel", isOem: false, countryOfOrigin: "USA" },
+  { id: "brand-lumax", code: "LMX", name: "Lumax", slug: "lumax", isOem: false, countryOfOrigin: "India" },
   { id: "brand-tvs-girling", code: "TVS", name: "TVS Girling", slug: "tvs-girling", isOem: false, countryOfOrigin: "India" },
-  { id: "brand-mann", code: "MAN", name: "MANN-FILTER", slug: "mann-filter", isOem: false, countryOfOrigin: "Germany" },
-  { id: "brand-ngk", code: "NGK", name: "NGK", slug: "ngk", isOem: false, countryOfOrigin: "Japan" },
-  { id: "brand-gates", code: "GAT", name: "Gates", slug: "gates", isOem: false, countryOfOrigin: "USA" },
-  { id: "brand-kyb", code: "KYB", name: "KYB", slug: "kyb", isOem: false, countryOfOrigin: "Japan" },
   { id: "brand-motherson", code: "MTH", name: "Motherson", slug: "motherson", isOem: false, countryOfOrigin: "India" },
 ];
 
