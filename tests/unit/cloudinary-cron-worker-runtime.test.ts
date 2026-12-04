@@ -2,13 +2,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   GET,
   POST,
+} from "@/app/api/cron/media-cleanup/route";
+import {
   validateCronAuthorization,
   isValidProductionSecretFormat,
   isCryptographicallyAdequateSecret,
   DEFAULT_BATCH_SIZE,
   HARD_MAX_BATCH_SIZE,
   MIN_CRON_SECRET_BYTES,
-} from "@/app/api/cron/media-cleanup/route";
+} from "@/features/admin/media-cleanup-auth";
 import * as workerModule from "@/features/admin/orphan-cleanup-worker";
 import {
   resetInMemoryDemoState,
