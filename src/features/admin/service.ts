@@ -1722,15 +1722,26 @@ export async function deleteAdminProduct(
       try {
         const deleted = await db.transaction(async (tx) => {
           // Remove dependent rows with RESTRICT foreign keys before deleting the product
-          const sellerListingsCheck = await tx.execute(
-            sql`SELECT to_regclass('public.seller_listings') AS reg`
-          );
-          if (sellerListingsCheck.rows[0]?.reg) {
+          const regCheck = await tx.execute(sql`
+            SELECT
+              to_regclass('public.seller_listings') AS seller_listings,
+              to_regclass('public.goods_receipt_items') AS goods_receipt_items,
+              to_regclass('public.purchase_order_items') AS purchase_order_items,
+              to_regclass('public.inventory_movements') AS inventory_movements
+          `);
+          const regs = regCheck.rows[0] ?? {};
+          if (regs.seller_listings) {
             await tx.delete(sellerListings).where(eq(sellerListings.productId, id));
           }
-          await tx.delete(goodsReceiptItems).where(eq(goodsReceiptItems.productId, id));
-          await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.productId, id));
-          await tx.delete(inventoryMovements).where(eq(inventoryMovements.productId, id));
+          if (regs.goods_receipt_items) {
+            await tx.delete(goodsReceiptItems).where(eq(goodsReceiptItems.productId, id));
+          }
+          if (regs.purchase_order_items) {
+            await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.productId, id));
+          }
+          if (regs.inventory_movements) {
+            await tx.delete(inventoryMovements).where(eq(inventoryMovements.productId, id));
+          }
 
           const [removed] = await tx
             .delete(products)
@@ -1782,15 +1793,26 @@ export async function deleteAllAdminProducts(
     if (db) {
       try {
         const deletedRows = await db.transaction(async (tx) => {
-          const sellerListingsCheck = await tx.execute(
-            sql`SELECT to_regclass('public.seller_listings') AS reg`
-          );
-          if (sellerListingsCheck.rows[0]?.reg) {
+          const regCheck = await tx.execute(sql`
+            SELECT
+              to_regclass('public.seller_listings') AS seller_listings,
+              to_regclass('public.goods_receipt_items') AS goods_receipt_items,
+              to_regclass('public.purchase_order_items') AS purchase_order_items,
+              to_regclass('public.inventory_movements') AS inventory_movements
+          `);
+          const regs = regCheck.rows[0] ?? {};
+          if (regs.seller_listings) {
             await tx.delete(sellerListings);
           }
-          await tx.delete(goodsReceiptItems);
-          await tx.delete(purchaseOrderItems);
-          await tx.delete(inventoryMovements);
+          if (regs.goods_receipt_items) {
+            await tx.delete(goodsReceiptItems);
+          }
+          if (regs.purchase_order_items) {
+            await tx.delete(purchaseOrderItems);
+          }
+          if (regs.inventory_movements) {
+            await tx.delete(inventoryMovements);
+          }
           return tx.delete(products).returning({ id: products.id });
         });
         deletedCount = deletedRows.length;
