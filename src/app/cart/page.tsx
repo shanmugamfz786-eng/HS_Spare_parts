@@ -154,22 +154,6 @@ export default function CartPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Left Column: Cart Items List */}
           <div className="lg:col-span-2 space-y-4">
-            {/* Trust Strip */}
-            <div className="bg-white rounded-xl border border-gray-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[11px] font-semibold text-gray-600">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Verified Spare Parts</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Truck className="w-4 h-4 text-ember" />
-                <span>Express Dispatch Ready</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Lock className="w-4 h-4 text-[#0D2448]" />
-                <span>Server-Validated Pricing</span>
-              </span>
-            </div>
-
             <div className="space-y-3">
               {cart.items.map((item) => (
                 <CartItemRow
@@ -203,7 +187,7 @@ export default function CartPage() {
 
           {/* Right Column: Order Summary */}
           <div className="lg:col-span-1">
-            <CartSummary cart={cart} onClearCart={handleClearCart} />
+            <CartSummary cart={cart} />
           </div>
         </div>
       )}

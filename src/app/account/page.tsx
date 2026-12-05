@@ -60,7 +60,9 @@ export default function AccountPage() {
           window.location.href = "/admin";
           return;
         }
-        await loadProfile();
+        setIsRedirecting(true);
+        window.location.href = "/";
+        return;
       } else {
         setFormError(result.error || "Login failed.");
         if (result.fieldErrors) setFieldErrors(result.fieldErrors);
@@ -85,7 +87,9 @@ export default function AccountPage() {
     startTransition(async () => {
       const result = await registerAction(null, formData);
       if (result.success) {
-        await loadProfile();
+        setIsRedirecting(true);
+        window.location.href = "/";
+        return;
       } else {
         setFormError(result.error || "Registration failed.");
         if (result.fieldErrors) setFieldErrors(result.fieldErrors);

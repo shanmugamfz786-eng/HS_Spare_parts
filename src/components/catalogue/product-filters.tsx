@@ -328,48 +328,6 @@ export function ProductFilters({
         </div>
       </div>
 
-      {/* 0b. Sourcing / Origin Filter */}
-      <div className="rounded-xl bg-white border border-gray-200/90 shadow-sm p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-900 mb-3 pb-2 border-b border-gray-100 flex items-center justify-between">
-          <span>Sourcing / Origin</span>
-        </h3>
-        <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={() => updateFilters({ origin: null })}
-            className={`py-2 px-1 text-center text-xs font-semibold rounded-lg border transition-all ${
-              !activeOrigin
-                ? "bg-gray-900 text-white border-gray-900 shadow-xs"
-                : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300"
-            }`}
-          >
-            All
-          </button>
-          <button
-            type="button"
-            onClick={() => updateFilters({ origin: "genuine_oem" })}
-            className={`py-2 px-1 text-center text-xs font-semibold rounded-lg border transition-all ${
-              activeOrigin === "genuine_oem"
-                ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300"
-            }`}
-          >
-            OEM
-          </button>
-          <button
-            type="button"
-            onClick={() => updateFilters({ origin: "branded_aftermarket" })}
-            className={`py-2 px-1 text-center text-xs font-semibold rounded-lg border transition-all ${
-              activeOrigin === "branded_aftermarket"
-                ? "bg-purple-600 text-white border-purple-600 shadow-xs"
-                : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300"
-            }`}
-          >
-            Aftermarket
-          </button>
-        </div>
-      </div>
-
       {/* 1. Vehicle Fitment Filter Accordion */}
       <div className="rounded-xl bg-white border border-gray-200/90 shadow-sm p-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-gray-900 flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
