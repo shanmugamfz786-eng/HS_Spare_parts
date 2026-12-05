@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, desc, and, ne, asc, ilike, or, isNull, isNotNull, inArray } from "drizzle-orm";
+import { eq, desc, and, ne, asc, ilike, or, isNull, isNotNull, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { products, brands, categories, productImages, inventory } from "@/lib/db/schema/catalogue";
 import { sellerListings } from "@/lib/db/schema/marketplace";

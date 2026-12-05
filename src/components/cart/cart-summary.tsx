@@ -8,7 +8,7 @@ import type { CartDTO } from "@/features/cart/schemas";
 
 interface CartSummaryProps {
   cart: CartDTO;
-  onClearCart: () => Promise<void>;
+  onClearCart?: () => Promise<void>;
 }
 
 export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
@@ -17,6 +17,7 @@ export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
   const hasOutOfStockItems = cart.items.some((i) => !i.inStock);
 
   const handleConfirmClear = () => {
+    if (!onClearCart) return;
     startTransition(async () => {
       await onClearCart();
       setShowClearConfirm(false);
@@ -27,16 +28,18 @@ export function CartSummary({ cart, onClearCart }: CartSummaryProps) {
     <div className="rounded-2xl bg-white border border-gray-200/90 p-6 space-y-6 sticky top-24 shadow-sm">
       <div className="flex items-center justify-between pb-4 border-b border-gray-100">
         <h2 className="text-base font-bold text-gray-900">Order Summary</h2>
-        <button
-          type="button"
-          onClick={() => setShowClearConfirm(true)}
-          disabled={isPending || cart.items.length === 0}
-          className="text-xs text-gray-400 hover:text-red-500 inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
-          title="Clear entire cart"
-        >
-          {isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-          <span>Clear Cart</span>
-        </button>
+        {onClearCart && (
+          <button
+            type="button"
+            onClick={() => setShowClearConfirm(true)}
+            disabled={isPending || cart.items.length === 0}
+            className="text-xs text-gray-400 hover:text-red-500 inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
+            title="Clear entire cart"
+          >
+            {isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+            <span>Clear Cart</span>
+          </button>
+        )}
       </div>
 
       {/* Warnings & Alerts */}
