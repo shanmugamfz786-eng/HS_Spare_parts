@@ -1722,7 +1722,12 @@ export async function deleteAdminProduct(
       try {
         const deleted = await db.transaction(async (tx) => {
           // Remove dependent rows with RESTRICT foreign keys before deleting the product
-          await tx.delete(sellerListings).where(eq(sellerListings.productId, id));
+          const sellerListingsCheck = await tx.execute(
+            sql`SELECT to_regclass('public.seller_listings') AS reg`
+          );
+          if (sellerListingsCheck.rows[0]?.reg) {
+            await tx.delete(sellerListings).where(eq(sellerListings.productId, id));
+          }
           await tx.delete(goodsReceiptItems).where(eq(goodsReceiptItems.productId, id));
           await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.productId, id));
           await tx.delete(inventoryMovements).where(eq(inventoryMovements.productId, id));
@@ -1777,7 +1782,12 @@ export async function deleteAllAdminProducts(
     if (db) {
       try {
         const deletedRows = await db.transaction(async (tx) => {
-          await tx.delete(sellerListings);
+          const sellerListingsCheck = await tx.execute(
+            sql`SELECT to_regclass('public.seller_listings') AS reg`
+          );
+          if (sellerListingsCheck.rows[0]?.reg) {
+            await tx.delete(sellerListings);
+          }
           await tx.delete(goodsReceiptItems);
           await tx.delete(purchaseOrderItems);
           await tx.delete(inventoryMovements);
