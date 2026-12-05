@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
+import { Package } from "lucide-react";
 import type { ProductImageDTO } from "@/features/catalogue/schemas";
 import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary-shared";
 
@@ -12,18 +13,8 @@ interface ProductGalleryProps {
   sku: string;
   categorySlug?: string;
   isOem?: boolean;
+  inStock?: boolean;
 }
-
-const CATEGORY_DEFAULT_GALLERIES: Record<string, string[]> = {
-  brake: ["/images/brakes.jpg", "/images/hero-car.jpg"],
-  "suspension-steering": ["/images/suspension.jpg", "/images/hero-car.jpg"],
-  "engine-parts": ["/images/engine.jpg", "/images/accessories.jpg"],
-  transmission: ["/images/transmission.jpg", "/images/engine.jpg"],
-  hvac: ["/images/cooling.jpg", "/images/engine.jpg"],
-  electrical: ["/images/electrical.jpg", "/images/body.jpg"],
-  "body-parts": ["/images/body.jpg", "/images/hero-car.jpg"],
-  accessories: ["/images/accessories.jpg", "/images/electrical.jpg"],
-};
 
 export function ProductGallery({
   images = [],
@@ -32,31 +23,43 @@ export function ProductGallery({
   sku,
   categorySlug = "brake",
   isOem = true,
+  inStock = true,
 }: ProductGalleryProps) {
-  const defaultList = CATEGORY_DEFAULT_GALLERIES[categorySlug] || ["/images/brakes.jpg"];
-  const displayImages: string[] =
-    images.length > 0 ? images.map((img) => img.url) : defaultList;
+  const displayImages: string[] = images.map((img) => img.url).filter(Boolean);
 
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const activeImageUrl: string =
-    displayImages[selectedIndex] ?? displayImages[0] ?? defaultList[0] ?? "/images/brakes.jpg";
-  const optimizedActiveImage: string =
-    getOptimizedCloudinaryUrl(activeImageUrl, "productGallery") || activeImageUrl;
+  const activeImageUrl: string | null =
+    displayImages[selectedIndex] ?? displayImages[0] ?? null;
+  const optimizedActiveImage: string | null = activeImageUrl
+    ? getOptimizedCloudinaryUrl(activeImageUrl, "productGallery") || activeImageUrl
+    : null;
 
   return (
     <div className="flex flex-col gap-4">
       {/* Active Main Product Image */}
       <div className="bg-[#090D18] rounded-2xl border border-gray-800 p-4 sm:p-6 flex items-center justify-center min-h-[360px] sm:min-h-[440px] relative overflow-hidden shadow-md group">
+        {!inStock && (
+          <div className="absolute top-0 left-0 right-0 z-20 bg-gray-950/90 text-white text-center py-2.5 text-xs font-black uppercase tracking-widest border-b border-gray-700 backdrop-blur-xs">
+            OUT OF STOCK
+          </div>
+        )}
         {/* Main Image */}
         <div className="relative w-full h-[280px] sm:h-[360px] flex items-center justify-center">
-          <Image
-            src={optimizedActiveImage}
-            alt={productName}
-            fill
-            sizes="(max-width: 1024px) 100vw, 50vw"
-            priority={selectedIndex === 0}
-            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 drop-shadow-[0_15px_30px_rgba(0,0,0,0.8)]"
-          />
+          {optimizedActiveImage ? (
+            <Image
+              src={optimizedActiveImage}
+              alt={productName}
+              fill
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              priority={selectedIndex === 0}
+              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 drop-shadow-[0_15px_30px_rgba(0,0,0,0.8)]"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
+              <Package className="w-12 h-12 text-gray-600" />
+              <span className="text-xs font-medium text-gray-500">No Image Uploaded</span>
+            </div>
+          )}
         </div>
 
         {/* Ambient Floor Glow */}

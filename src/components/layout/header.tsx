@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { getCartAction } from "@/features/cart/actions";
+import { formatMoney } from "@/lib/money";
 import {
   Search,
   ShoppingCart,
@@ -20,6 +22,39 @@ import { STORE_CONTACT_CONFIG, STORE_POLICY_CONFIG } from "@/lib/constants/store
 export function Header() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [cartCount, setCartCount] = useState(0);
+  const [cartSubtotalMinor, setCartSubtotalMinor] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const syncCart = async () => {
+      try {
+        const res = await getCartAction();
+        if (active && res.success && res.cart) {
+          setCartCount(res.cart.totalQuantity ?? res.cart.items.length);
+          setCartSubtotalMinor(res.cart.subtotalMinor ?? 0);
+        }
+      } catch {
+        // Non-blocking
+      }
+    };
+    syncCart();
+
+    const handleCartUpdated = (e: Event) => {
+      const custom = e as CustomEvent<{ totalQuantity?: number; subtotalMinor?: number; items?: unknown[] } | undefined>;
+      if (custom.detail) {
+        setCartCount(custom.detail.totalQuantity ?? custom.detail.items?.length ?? 0);
+        setCartSubtotalMinor(custom.detail.subtotalMinor ?? 0);
+      } else {
+        syncCart();
+      }
+    };
+    window.addEventListener("hs-cart-updated", handleCartUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("hs-cart-updated", handleCartUpdated);
+    };
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,11 +214,11 @@ export function Header() {
               <div className="relative">
                 <ShoppingCart className="w-5 h-5 text-ember group-hover:scale-105 transition-transform" />
                 <span className="absolute -top-2 -right-2.5 w-4 h-4 rounded-full bg-ember text-paper font-bold text-[10px] flex items-center justify-center">
-                  0
+                  {cartCount}
                 </span>
               </div>
               <span className="hidden sm:inline text-xs font-semibold text-paper">
-                ₹0.00
+                {formatMoney(cartSubtotalMinor)}
               </span>
             </Link>
           </div>

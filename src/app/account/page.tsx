@@ -15,6 +15,7 @@ export default function AccountPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [portalType, setPortalType] = useState<"customer" | "vendor">("customer");
+  const [isCustomerOnly, setIsCustomerOnly] = useState(false);
   const [vendorAuthMode, setVendorAuthMode] = useState<"login" | "register">("login");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
@@ -36,6 +37,11 @@ export default function AccountPage() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "customer") {
+      setIsCustomerOnly(true);
+      setPortalType("customer");
+    }
     loadProfile();
   }, []);
 
@@ -288,22 +294,24 @@ export default function AccountPage() {
   return (
     <div className="bg-gradient-to-b from-[#F4F6FA] via-[#F8FAFC] to-white py-10 sm:py-12 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Portal Header */}
-        <div className="text-center max-w-2xl mx-auto space-y-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-gray-200 text-[10px] font-bold uppercase tracking-widest text-gray-600 shadow-2xs">
-            <ShieldCheck className="w-3.5 h-3.5 text-ember" />
-            HS Spare Parts · Account &amp; Partner Access
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
-            Sign In or Create Your Account
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500">
-            Select your account type below to continue.
-          </p>
-        </div>
+        {!isCustomerOnly && (
+          <>
+            {/* Portal Header */}
+            <div className="text-center max-w-2xl mx-auto space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-gray-200 text-[10px] font-bold uppercase tracking-widest text-gray-600 shadow-2xs">
+                <ShieldCheck className="w-3.5 h-3.5 text-ember" />
+                HS Spare Parts · Account &amp; Partner Access
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
+                Sign In or Create Your Account
+              </h1>
+              <p className="text-xs sm:text-sm text-gray-500">
+                Select your account type below to continue.
+              </p>
+            </div>
 
-        {/* 2 Clickable Selector Boxes */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto">
+            {/* 2 Clickable Selector Boxes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto">
           {/* Box 1: Customer */}
           <button
             type="button"
@@ -376,6 +384,8 @@ export default function AccountPage() {
             </div>
           </button>
         </div>
+          </>
+        )}
 
         {/* Active Portal Sign In / Sign Up Card */}
         {portalType === "customer" ? (

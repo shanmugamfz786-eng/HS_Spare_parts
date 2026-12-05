@@ -23,6 +23,7 @@ import {
   getCurrentUser,
   type SafeUser,
 } from "@/features/auth/service";
+import { getInMemoryVendorById } from "@/server/catalogue/demo-state";
 import {
   getPermissionsForVendorRole,
   hasActiveVendorCapability,
@@ -73,6 +74,28 @@ export interface VendorAccessStore {
 
 const defaultDrizzleVendorAccessStore: VendorAccessStore = {
   async findVendorMembership(userId: string, vendorId: string) {
+    if (vendorId.startsWith("demo-vendor-")) {
+      const mem = getInMemoryVendorById(vendorId);
+      if (!mem) {
+        return { vendor: null, membership: null, capabilities: [] };
+      }
+      return {
+        vendor: {
+          id: mem.id,
+          status: mem.status as VendorStatus,
+          businessName: mem.businessName,
+        },
+        membership: {
+          role: "owner" as VendorUserRole,
+          status: "active" as VendorUserStatus,
+        },
+        capabilities: mem.capabilities.map((c) => ({
+          capability: c.capability as VendorCapability,
+          status: c.status as VendorCapabilityStatus,
+        })),
+      };
+    }
+
     const db = getDb();
     if (!db) {
       throw new Error("DATABASE_UNAVAILABLE: Database connection is not configured.");

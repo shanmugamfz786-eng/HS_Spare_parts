@@ -525,10 +525,10 @@ function searchProductsFromDemoCatalog(
       categorySlug: p.categorySlug || p.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       subcategoryId: p.subcategoryId,
       priceMinor: p.priceMinor,
-      originalPriceMinor: undefined as number | undefined,
+      originalPriceMinor: p.compareAtPriceMinor ?? undefined,
       fitmentHint: p.fitmentHint || p.name,
-      oemReference: p.sku,
-      description: p.conditionNotes || p.fitmentHint || p.name,
+      oemReference: p.oemReference || p.oemNumber || p.sku,
+      description: p.description || p.fitmentHint || p.name,
       condition: parseProductCondition(p.condition),
       conditionGrade: undefined as string | undefined,
       conditionNotes: p.conditionNotes ?? undefined,
@@ -791,8 +791,8 @@ async function getProductFromDatabase(
     return null;
   }
 
-  // Fetch images, variants, specs, and fitments concurrently via Promise.all
-  const [images, variants, specs, fitmentRows] = await Promise.all([
+  // Fetch images, variants, specs, fitments, and inventory concurrently via Promise.all
+  const [images, variants, specs, fitmentRows, invRows] = await Promise.all([
     db
       .select()
       .from(productImages)
@@ -827,7 +827,19 @@ async function getProductFromDatabase(
       .innerJoin(vehicleModels, eq(vehicleVariants.modelId, vehicleModels.id))
       .innerJoin(vehicleMakes, eq(vehicleModels.makeId, vehicleMakes.id))
       .where(eq(productFitments.productId, p.id)),
+    db
+      .select({
+        quantityOnHand: inventory.quantityOnHand,
+        quantityReserved: inventory.quantityReserved,
+      })
+      .from(inventory)
+      .where(eq(inventory.productId, p.id)),
   ]);
+
+  const totalAvailableStock = invRows.reduce(
+    (sum, row) => sum + Math.max(0, (row.quantityOnHand ?? 0) - (row.quantityReserved ?? 0)),
+    0
+  );
 
   const fitmentsDto: VehicleFitmentDTO[] = (fitmentRows as FitmentDbRow[]).map((f) => ({
     id: f.id,
@@ -982,6 +994,8 @@ async function getProductFromDatabase(
     })),
     specifications: combinedSpecs,
     fitments: combinedFitments,
+    availableStock: totalAvailableStock,
+    inStock: totalAvailableStock > 0,
   };
 }
 
@@ -991,6 +1005,42 @@ function getProductFromDemoCatalog(idOrSlug: string): ProductDetailDTO | null {
   );
 
   if (memProduct) {
+    const mappedImages =
+      memProduct.images && memProduct.images.length > 0
+        ? memProduct.images.map((img, idx) => ({
+            id: `${memProduct.id}-img-${idx}`,
+            url: img.url,
+            altText: img.altText || memProduct.name,
+            isPrimary: Boolean(img.isPrimary ?? idx === 0),
+            sortOrder: img.sortOrder ?? idx,
+          }))
+        : memProduct.imageUrl
+        ? [
+            {
+              id: `${memProduct.id}-img-0`,
+              url: memProduct.imageUrl,
+              altText: memProduct.name,
+              isPrimary: true,
+              sortOrder: 0,
+            },
+          ]
+        : [];
+
+    const specs: ProductSpecificationDTO[] = [
+      { name: "Brand", value: memProduct.brandName, sortOrder: 1 },
+      { name: "SKU", value: memProduct.sku, sortOrder: 2 },
+    ];
+    if (memProduct.partNumber) {
+      specs.push({ name: "Part Number", value: memProduct.partNumber, sortOrder: 3 });
+    }
+    if (memProduct.oemNumber || memProduct.oemReference) {
+      specs.push({
+        name: "OEM Number",
+        value: memProduct.oemNumber || memProduct.oemReference || "",
+        sortOrder: 4,
+      });
+    }
+
     return {
       id: memProduct.id,
       sku: memProduct.sku,
@@ -999,42 +1049,44 @@ function getProductFromDemoCatalog(idOrSlug: string): ProductDetailDTO | null {
       brandName: memProduct.brandName,
       brandSlug: memProduct.brandName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       categoryName: memProduct.categoryName,
-      categorySlug: memProduct.categorySlug || memProduct.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      categorySlug:
+        memProduct.categorySlug || memProduct.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       priceMinor: memProduct.priceMinor,
-      compareAtPriceMinor: null,
-      shortDescription: memProduct.fitmentHint || memProduct.name,
-      description: memProduct.conditionNotes || memProduct.fitmentHint || memProduct.name,
+      compareAtPriceMinor: memProduct.compareAtPriceMinor ?? null,
+      shortDescription: memProduct.description || memProduct.fitmentHint || null,
+      description: memProduct.description ?? null,
       weightGrams: 1200,
-      primaryImageUrl: memProduct.imageUrl ?? null,
+      primaryImageUrl: mappedImages.find((i) => i.isPrimary)?.url || mappedImages[0]?.url || memProduct.imageUrl || null,
       fitmentHint: memProduct.fitmentHint || null,
-      oemReference: memProduct.sku,
+      oemReference: memProduct.oemReference ?? memProduct.oemNumber ?? null,
       condition: parseProductCondition(memProduct.condition),
-      conditionGrade: null,
+      conditionGrade: memProduct.conditionGrade ?? null,
       conditionNotes: memProduct.conditionNotes ?? null,
-      visibleWearOrDefects: null,
-      testedStatus: null,
-      warrantyDetails: null,
-      returnable: true,
-      returnWindowDays: 7,
+      visibleWearOrDefects: memProduct.visibleWearOrDefects ?? null,
+      testedStatus: memProduct.testedStatus ?? null,
+      warrantyDetails: memProduct.warrantyDetails ?? null,
+      returnable: memProduct.returnable ?? true,
+      returnWindowDays: memProduct.returnWindowDays ?? 7,
       isDemo: true,
-      isOem: true,
-      images: memProduct.imageUrl
-        ? [{ id: `${memProduct.id}-img-0`, url: memProduct.imageUrl, altText: memProduct.name, isPrimary: true, sortOrder: 0 }]
-        : [],
-      variants: [
-        {
-          id: `${memProduct.id}-var-std`,
-          sku: `${memProduct.sku}-STD`,
-          attributes: { Package: "Standard Unit" },
-          priceOverrideMinor: null,
-          status: "active",
-        },
-      ],
-      specifications: [
-        { name: "Brand", value: memProduct.brandName, sortOrder: 1 },
-        { name: "SKU", value: memProduct.sku, sortOrder: 2 },
-      ],
-      fitments: [],
+      isOem: memProduct.isOem ?? memProduct.origin === "genuine_oem",
+      images: mappedImages,
+      variants: [],
+      specifications: specs,
+      fitments: (memProduct.fitments || []).map((f, idx) => ({
+        id: `${memProduct.id}-fit-${idx}`,
+        makeName: f.make,
+        makeSlug: f.make.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        modelName: f.model,
+        modelSlug: f.model.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        variantGeneration: f.variant ?? null,
+        variantEngine: f.engine ?? null,
+        variantFuel: f.fuelType ?? null,
+        yearStart: f.yearStart,
+        yearEnd: f.yearEnd ?? null,
+        notes: f.notes ?? null,
+        verifiedStatus:
+          (f.verifiedStatus as "unverified" | "verified" | "oem_cross_ref") || "verified",
+      })),
       availableStock: memProduct.stockQuantity ?? 0,
       inStock: (memProduct.stockQuantity ?? 0) > 0,
     };

@@ -83,6 +83,12 @@ export const createVendorInputSchema = z.object({
   capabilities: z
     .array(z.enum(VENDOR_CAPABILITIES))
     .min(1, "Select at least one capability (Supplier or Marketplace Seller)"),
+  password: z
+    .string()
+    .min(6, "Password must be at least 6 characters")
+    .max(128)
+    .optional()
+    .nullable(),
   adminNotes: z.string().max(2000).optional().nullable(),
   initialAddress: vendorAddressInputSchema.omit({ id: true, vendorId: true }).optional(),
 });

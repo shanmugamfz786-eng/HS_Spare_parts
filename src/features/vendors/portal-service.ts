@@ -16,8 +16,14 @@ import {
   type VendorAddressType,
 } from "@/lib/db/schema/vendors";
 import { hashPassword, verifyPassword, generateSecureToken, hashToken } from "@/lib/security";
-import { SESSION_MAX_AGE_SECONDS } from "@/lib/auth/session";
+import { SESSION_MAX_AGE_SECONDS, getSessionToken } from "@/lib/auth/session";
 import { getCurrentUser } from "@/features/auth/service";
+import {
+  findInMemoryVendorByEmailOrPhone,
+  getInMemoryVendorById,
+  setInMemoryVendorSession,
+  getInMemoryVendorSession,
+} from "@/server/catalogue/demo-state";
 import {
   getPermissionsForVendorRole,
   isVendorAccountActive,
@@ -283,11 +289,46 @@ export async function authenticateVendorUser(
 
   const trimmedIdentifier = rawEmail.trim();
   const normalizedEmail = trimmedIdentifier.toLowerCase();
-  let user = trimmedIdentifier.includes("@")
-    ? await db.query.users.findFirst({
-        where: eq(users.emailNormalized, normalizedEmail),
-      })
-    : undefined;
+
+  const tryDevInMemoryVendorLogin = async (): Promise<{
+    userId: string;
+    vendorId: string;
+    sessionToken: string;
+  } | null> => {
+    if (process.env.NODE_ENV !== "development") return null;
+    const memVendor = findInMemoryVendorByEmailOrPhone(trimmedIdentifier);
+    if (!memVendor || !memVendor.passwordHash) return null;
+    const valid = await verifyPassword(plaintextPass, memVendor.passwordHash);
+    if (!valid) {
+      throw new Error("INVALID_CREDENTIALS: Invalid email/mobile or password.");
+    }
+    const rawToken = generateSecureToken(32);
+    const tokenHash = hashToken(rawToken);
+    setInMemoryVendorSession(tokenHash, {
+      userId: memVendor.userId,
+      vendorId: memVendor.id,
+      email: memVendor.businessEmail,
+      name: memVendor.contactPerson || memVendor.businessName,
+    });
+    return {
+      userId: memVendor.userId,
+      vendorId: memVendor.id,
+      sessionToken: rawToken,
+    };
+  };
+
+  let user;
+  try {
+    user = trimmedIdentifier.includes("@")
+      ? await db.query.users.findFirst({
+          where: eq(users.emailNormalized, normalizedEmail),
+        })
+      : undefined;
+  } catch (dbErr) {
+    const devRes = await tryDevInMemoryVendorLogin();
+    if (devRes) return devRes;
+    throw dbErr;
+  }
 
   if (!user && !trimmedIdentifier.includes("@")) {
     const digitsOnly = trimmedIdentifier.replace(/\D/g, "");
@@ -375,6 +416,50 @@ export async function authenticateVendorUser(
  * Resolves the authenticated vendor session and enforces vendor/membership status checks.
  */
 export async function getCurrentVendorSession(): Promise<VendorSessionResolution> {
+  if (process.env.NODE_ENV === "development") {
+    const rawToken = await getSessionToken();
+    if (rawToken) {
+      const devSess = getInMemoryVendorSession(hashToken(rawToken));
+      if (devSess) {
+        const memVendor = getInMemoryVendorById(devSess.vendorId);
+        if (memVendor) {
+          const caps = memVendor.capabilities.map((c) => ({
+            capability: c.capability as VendorCapability,
+            status: c.status as VendorCapabilityStatus,
+          }));
+          return {
+            status: "active",
+            userEmail: devSess.email,
+            userName: devSess.name,
+            context: {
+              userId: devSess.userId,
+              vendorId: memVendor.id,
+              businessName: memVendor.businessName,
+              vendorStatus: memVendor.status as VendorStatus,
+              membershipRole: "owner",
+              membershipStatus: "active",
+              capabilities: caps,
+              permissions: getPermissionsForVendorRole("owner"),
+            },
+            profile: {
+              id: memVendor.id,
+              vendorCode: memVendor.vendorCode,
+              businessName: memVendor.businessName,
+              slug: memVendor.slug,
+              contactPerson: memVendor.contactPerson,
+              businessEmail: memVendor.businessEmail,
+              businessPhone: memVendor.businessPhone,
+              taxIdentifier: memVendor.taxIdentifier,
+              status: memVendor.status as VendorStatus,
+              capabilities: caps,
+              addresses: [],
+            },
+          };
+        }
+      }
+    }
+  }
+
   const currentUser = await getCurrentUser();
   if (!currentUser) {
     return { status: "unauthenticated" };

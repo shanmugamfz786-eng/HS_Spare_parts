@@ -423,6 +423,79 @@ export function decrementInMemoryProductStock(id: string, quantity: number): voi
   });
 }
 
+export interface DemoVendorState {
+  id: string;
+  userId: string;
+  vendorCode: string;
+  businessName: string;
+  slug: string;
+  contactPerson: string | null;
+  businessEmail: string;
+  businessPhone: string | null;
+  taxIdentifier: string | null;
+  status: string;
+  capabilities: Array<{ capability: string; status: string }>;
+  passwordHash: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+export interface DemoVendorSessionState {
+  userId: string;
+  vendorId: string;
+  email: string;
+  name: string;
+}
+
+const globalForVendors = globalThis as typeof globalThis & {
+  __hsInMemoryVendors?: DemoVendorState[];
+  __hsInMemoryVendorSessions?: Map<string, DemoVendorSessionState>;
+};
+
+function getVendorsStore(): DemoVendorState[] {
+  if (!globalForVendors.__hsInMemoryVendors) {
+    globalForVendors.__hsInMemoryVendors = [];
+  }
+  return globalForVendors.__hsInMemoryVendors;
+}
+
+function getVendorSessionsStore(): Map<string, DemoVendorSessionState> {
+  if (!globalForVendors.__hsInMemoryVendorSessions) {
+    globalForVendors.__hsInMemoryVendorSessions = new Map<string, DemoVendorSessionState>();
+  }
+  return globalForVendors.__hsInMemoryVendorSessions;
+}
+
+export function getInMemoryVendors(): DemoVendorState[] {
+  return [...getVendorsStore()];
+}
+
+export function getInMemoryVendorById(id: string): DemoVendorState | undefined {
+  return getVendorsStore().find((v) => v.id === id);
+}
+
+export function findInMemoryVendorByEmailOrPhone(identifier: string): DemoVendorState | undefined {
+  const trimmed = identifier.trim().toLowerCase();
+  const digits = trimmed.replace(/\D/g, "");
+  return getVendorsStore().find((v) => {
+    if (v.businessEmail.toLowerCase() === trimmed) return true;
+    const vDigits = (v.businessPhone || "").replace(/\D/g, "");
+    return digits.length >= 10 && vDigits.endsWith(digits.slice(-10));
+  });
+}
+
+export function addInMemoryVendor(vendor: DemoVendorState): void {
+  getVendorsStore().unshift(vendor);
+}
+
+export function setInMemoryVendorSession(tokenHash: string, session: DemoVendorSessionState): void {
+  getVendorSessionsStore().set(tokenHash, session);
+}
+
+export function getInMemoryVendorSession(tokenHash: string): DemoVendorSessionState | undefined {
+  return getVendorSessionsStore().get(tokenHash);
+}
+
 export function resetInMemoryDemoState(): void {
   inMemoryCategories = new Map<string, DemoCategoryState>(
     INITIAL_DEMO_CATEGORIES.map((c) => [c.id, { ...c }])

@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import {
   vendors,
   vendorCapabilities,
+  vendorUsers,
   vendorAddresses,
   vendorDocuments,
   vendorAuditLogs,
@@ -14,6 +15,30 @@ import {
   type VendorDocumentType,
   type VendorDocumentStatus,
 } from "@/lib/db/schema/vendors";
+import { users } from "@/lib/db/schema/auth";
+import { hashPassword } from "@/lib/security";
+import {
+  getInMemoryVendors,
+  getInMemoryVendorById,
+  findInMemoryVendorByEmailOrPhone,
+  addInMemoryVendor,
+} from "@/server/catalogue/demo-state";
+
+function isDbConnectionError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: string }).code;
+  if (code && ["ENOTFOUND", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ECONNRESET"].includes(code)) {
+    return true;
+  }
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes("enotfound") ||
+    msg.includes("econnrefused") ||
+    msg.includes("etimedout") ||
+    msg.includes("connection terminated") ||
+    msg.includes("database_unavailable")
+  );
+}
 import { getCurrentAdminUser, type SafeUser } from "@/features/auth/service";
 import { assertAdminVendorManagementAccess } from "./auth";
 import { recordVendorAudit } from "./audit";
@@ -111,16 +136,66 @@ export async function listAdminVendors(
   await requireVendorAdmin(userOverride);
   const query = listVendorsQuerySchema.parse(rawQuery ?? {});
 
-  const db = getDb();
-  if (!db) {
+  const listFromDevMemory = () => {
+    let mem = getInMemoryVendors();
+    if (query.status !== "all") {
+      mem = mem.filter((v) => v.status === query.status);
+    }
+    if (query.search.trim()) {
+      const q = query.search.trim().toLowerCase();
+      mem = mem.filter(
+        (v) =>
+          v.businessName.toLowerCase().includes(q) ||
+          v.businessEmail.toLowerCase().includes(q) ||
+          v.vendorCode.toLowerCase().includes(q) ||
+          (v.contactPerson && v.contactPerson.toLowerCase().includes(q))
+      );
+    }
+    if (query.capability !== "all") {
+      mem = mem.filter((v) =>
+        v.capabilities.some((c) => c.capability === query.capability && c.status !== "inactive")
+      );
+    }
+    const items: AdminVendorListItemDTO[] = mem.map((v) => ({
+      id: v.id,
+      vendorCode: v.vendorCode,
+      businessName: v.businessName,
+      slug: v.slug,
+      contactPerson: v.contactPerson,
+      businessEmail: v.businessEmail,
+      businessPhone: v.businessPhone,
+      taxIdentifier: v.taxIdentifier,
+      status: v.status as VendorStatus,
+      capabilities: v.capabilities.map((c) => ({
+        capability: c.capability as VendorCapability,
+        status: c.status as VendorCapabilityStatus,
+      })),
+      createdAt: v.createdAt,
+      approvedAt: v.approvedAt,
+    }));
     return {
-      items: [],
-      totalCount: 0,
+      items,
+      totalCount: items.length,
       page: query.page,
       pageSize: query.pageSize,
-      totalPages: 0,
+      totalPages: Math.max(1, Math.ceil(items.length / query.pageSize)),
     };
+  };
+
+  const db = getDb();
+  if (!db) {
+    return process.env.NODE_ENV === "development"
+      ? listFromDevMemory()
+      : {
+          items: [],
+          totalCount: 0,
+          page: query.page,
+          pageSize: query.pageSize,
+          totalPages: 0,
+        };
   }
+
+  try {
 
   const conditions = [];
 
@@ -206,6 +281,12 @@ export async function listAdminVendors(
     pageSize: query.pageSize,
     totalPages: Math.max(1, Math.ceil(totalCount / query.pageSize)),
   };
+  } catch (err) {
+    if (process.env.NODE_ENV === "development" && isDbConnectionError(err)) {
+      return listFromDevMemory();
+    }
+    throw err;
+  }
 }
 
 export async function getAdminVendorDetail(
@@ -213,6 +294,34 @@ export async function getAdminVendorDetail(
   userOverride?: SafeUser | null
 ): Promise<AdminVendorDetailDTO | null> {
   await requireVendorAdmin(userOverride);
+
+  if (vendorId.startsWith("demo-vendor-")) {
+    const mem = getInMemoryVendorById(vendorId);
+    if (!mem) return null;
+    return {
+      id: mem.id,
+      vendorCode: mem.vendorCode,
+      businessName: mem.businessName,
+      slug: mem.slug,
+      contactPerson: mem.contactPerson,
+      businessEmail: mem.businessEmail,
+      businessPhone: mem.businessPhone,
+      taxIdentifier: mem.taxIdentifier,
+      status: mem.status as VendorStatus,
+      adminNotes: null,
+      rejectionReason: null,
+      capabilities: mem.capabilities.map((c) => ({
+        capability: c.capability as VendorCapability,
+        status: c.status as VendorCapabilityStatus,
+      })),
+      addresses: [],
+      documents: [],
+      auditLogs: [],
+      createdAt: mem.createdAt,
+      approvedAt: mem.approvedAt,
+    };
+  }
+
   const db = getDb();
   if (!db) return null;
 
@@ -314,18 +423,68 @@ export async function createAdminVendor(
     throw new Error("INVALID_SLUG: Could not derive a valid vendor slug.");
   }
 
-  // Prevent accidental duplicate vendors by email or slug
-  const existing = await db
-    .select({ id: vendors.id, businessEmail: vendors.businessEmail, slug: vendors.slug })
-    .from(vendors)
-    .where(or(sql`LOWER(${vendors.businessEmail}) = ${normalizedEmail}`, eq(vendors.slug, resolvedSlug)))
-    .limit(1);
+  const hasPortalPassword = Boolean(input.password && input.password.trim().length >= 6);
+  const initialVendorStatus: VendorStatus = hasPortalPassword ? "active" : "pending_review";
+  const initialCapStatus: VendorCapabilityStatus = hasPortalPassword ? "active" : "pending";
+  const passwordHashToSave = hasPortalPassword ? await hashPassword(input.password!.trim()) : null;
 
-  if (existing.length > 0) {
-    throw new Error(
-      "DUPLICATE_VENDOR: A vendor with this business email or slug already exists."
-    );
-  }
+  const createInDevMemory = (): AdminVendorListItemDTO => {
+    const existingMem = findInMemoryVendorByEmailOrPhone(normalizedEmail);
+    if (existingMem) {
+      throw new Error(
+        "DUPLICATE_VENDOR: A vendor with this business email or slug already exists."
+      );
+    }
+    const uniqueCaps = Array.from(new Set(input.capabilities));
+    const nowIso = new Date().toISOString();
+    const vendorId = `demo-vendor-${Date.now()}`;
+    const userId = `demo-vendor-user-${Date.now()}`;
+    const vendorCode = generateVendorCode(input.businessName);
+    addInMemoryVendor({
+      id: vendorId,
+      userId,
+      vendorCode,
+      businessName: input.businessName.trim(),
+      slug: resolvedSlug,
+      contactPerson: input.contactPerson?.trim() || null,
+      businessEmail: normalizedEmail,
+      businessPhone: input.businessPhone?.trim() || null,
+      taxIdentifier: input.taxIdentifier?.trim() || null,
+      status: initialVendorStatus,
+      capabilities: uniqueCaps.map((c) => ({ capability: c, status: initialCapStatus })),
+      passwordHash: passwordHashToSave,
+      createdAt: nowIso,
+      approvedAt: hasPortalPassword ? nowIso : null,
+    });
+    return {
+      id: vendorId,
+      vendorCode,
+      businessName: input.businessName.trim(),
+      slug: resolvedSlug,
+      contactPerson: input.contactPerson?.trim() || null,
+      businessEmail: normalizedEmail,
+      businessPhone: input.businessPhone?.trim() || null,
+      taxIdentifier: input.taxIdentifier?.trim() || null,
+      status: initialVendorStatus,
+      capabilities: uniqueCaps.map((c) => ({ capability: c, status: initialCapStatus })),
+      createdAt: nowIso,
+      approvedAt: hasPortalPassword ? nowIso : null,
+    };
+  };
+
+  try {
+    // Prevent accidental duplicate vendors by email or slug
+    const existing = await db
+      .select({ id: vendors.id, businessEmail: vendors.businessEmail, slug: vendors.slug })
+      .from(vendors)
+      .where(or(sql`LOWER(${vendors.businessEmail}) = ${normalizedEmail}`, eq(vendors.slug, resolvedSlug)))
+      .limit(1);
+
+    if (existing.length > 0) {
+      throw new Error(
+        "DUPLICATE_VENDOR: A vendor with this business email or slug already exists."
+      );
+    }
 
   const created = await db.transaction(async (tx) => {
     const [vendor] = await tx
@@ -337,7 +496,7 @@ export async function createAdminVendor(
         businessEmail: normalizedEmail,
         businessPhone: input.businessPhone?.trim() || null,
         taxIdentifier: input.taxIdentifier?.trim() || null,
-        status: "pending_review",
+        status: initialVendorStatus,
         adminNotes: input.adminNotes?.trim() || null,
       })
       .returning();
@@ -351,9 +510,46 @@ export async function createAdminVendor(
       uniqueCaps.map((cap) => ({
         vendorId: vendor.id,
         capability: cap,
-        status: "pending" as const,
+        status: initialCapStatus,
       }))
     );
+
+    if (passwordHashToSave) {
+      const [existingUser] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.emailNormalized, normalizedEmail))
+        .limit(1);
+
+      let portalUserId = existingUser?.id;
+      if (portalUserId) {
+        await tx
+          .update(users)
+          .set({ passwordHash: passwordHashToSave, status: "active" })
+          .where(eq(users.id, portalUserId));
+      } else {
+        const [newUser] = await tx
+          .insert(users)
+          .values({
+            emailNormalized: normalizedEmail,
+            name: input.contactPerson?.trim() || input.businessName.trim(),
+            phone: input.businessPhone?.trim() || null,
+            passwordHash: passwordHashToSave,
+            status: "active",
+          })
+          .returning({ id: users.id });
+        portalUserId = newUser?.id;
+      }
+
+      if (portalUserId) {
+        await tx.insert(vendorUsers).values({
+          vendorId: vendor.id,
+          userId: portalUserId,
+          role: "owner",
+          status: "active",
+        });
+      }
+    }
 
     if (input.initialAddress) {
       await tx.insert(vendorAddresses).values({
@@ -392,7 +588,7 @@ export async function createAdminVendor(
       vendor,
       capabilities: uniqueCaps.map((c) => ({
         capability: c,
-        status: "pending" as VendorCapabilityStatus,
+        status: initialCapStatus,
       })),
     };
   });
@@ -411,6 +607,13 @@ export async function createAdminVendor(
     createdAt: created.vendor.createdAt.toISOString(),
     approvedAt: null,
   };
+  } catch (err) {
+    if (process.env.NODE_ENV === "development" && isDbConnectionError(err)) {
+      console.warn("[AdminVendors] DB unreachable on create, using dev in-memory fallback:", err instanceof Error ? err.message : err);
+      return createInDevMemory();
+    }
+    throw err;
+  }
 }
 
 export async function updateAdminVendor(

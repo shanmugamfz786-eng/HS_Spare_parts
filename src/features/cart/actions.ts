@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getCurrentUser } from "@/features/auth/service";
 import { addToCart, updateCartItemQuantity, removeFromCart, clearCart, getCart } from "./service";
 import type { AddToCartInput, UpdateCartItemQuantityInput, RemoveFromCartInput, CartDTO } from "./schemas";
 import { addToCartSchema, updateCartItemQuantitySchema, removeFromCartSchema } from "./schemas";
@@ -9,6 +10,7 @@ export interface CartActionResult {
   success: boolean;
   cart?: CartDTO;
   error?: string;
+  requiresAuth?: boolean;
 }
 
 export async function getCartAction(): Promise<CartActionResult> {
@@ -24,6 +26,15 @@ export async function getCartAction(): Promise<CartActionResult> {
 
 export async function addToCartAction(rawInput: AddToCartInput): Promise<CartActionResult> {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return {
+        success: false,
+        requiresAuth: true,
+        error: "Please sign in to add spare parts to your cart.",
+      };
+    }
+
     const parsed = addToCartSchema.safeParse(rawInput);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Invalid cart item input." };

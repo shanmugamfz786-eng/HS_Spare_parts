@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductByIdOrSlug } from "@/server/catalogue/catalogue-service";
 import { getApprovedSellerOffersForProduct } from "@/features/vendors/seller-listing-service";
+import { getCurrentUser } from "@/features/auth/service";
 import { ProductGallery } from "@/components/catalogue/product-gallery";
 import { ProductPurchaseActions } from "@/components/catalogue/product-purchase-actions";
 import { ProductTabs } from "@/components/catalogue/product-tabs";
@@ -24,7 +25,10 @@ interface ProductPageProps {
 
 export default async function ProductDetailPage({ params }: ProductPageProps) {
   const { id } = await params;
-  const product = await getProductByIdOrSlug(id);
+  const [product, currentUser] = await Promise.all([
+    getProductByIdOrSlug(id),
+    getCurrentUser(),
+  ]);
 
   if (!product) {
     notFound();
@@ -100,6 +104,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               sku={product.sku}
               categorySlug={product.categorySlug}
               isOem={product.isOem}
+              inStock={Boolean(product.inStock)}
             />
           </div>
 
@@ -190,20 +195,8 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 </div>
               )}
 
-              {/* Stock Availability & Return Policy Badges */}
+              {/* Return Policy Badge */}
               <div className="flex flex-wrap items-center gap-2 mb-5">
-                {product.inStock ? (
-                  <div className="inline-flex items-center gap-2 text-xs font-bold text-green-700 bg-green-50 px-3 py-1.5 rounded-full border border-green-200">
-                    <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                    <span>In Stock — Available Now</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-full border border-amber-200">
-                    <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span>Out of Stock</span>
-                  </div>
-                )}
-
                 {product.returnable !== false && (product.returnWindowDays ?? 7) > 0 ? (
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200">
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -237,6 +230,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 productId={product.id}
                 inStock={Boolean(product.inStock)}
                 isDemo={Boolean(product.isDemo)}
+                isAuthenticated={Boolean(currentUser)}
               />
 
               {sellerOffers.length > 0 && (

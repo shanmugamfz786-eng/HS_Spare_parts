@@ -79,17 +79,16 @@ export function CategoryNavbar() {
             const hasSubcategories = category.subcategories && category.subcategories.length > 0;
             const isOpen = activeDropdown === category.id;
 
-            // Stock Clearance is a direct badge (non-clickable, no external reference navigation)
             if (category.isDirectLink) {
               return (
                 <li key={category.id} className="relative py-2.5">
-                  <span
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-xs uppercase tracking-wider rounded-brand bg-gradient-to-r from-ember to-amber-500 text-paper shadow-sm select-none cursor-default"
-                    title="Stock Clearance (In-Store Warehouse Deals)"
+                  <Link
+                    href={category.href}
+                    prefetch={true}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider rounded-brand text-gray-200 hover:text-ember hover:bg-ink-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-200" />
                     <span>{category.name}</span>
-                  </span>
+                  </Link>
                 </li>
               );
             }

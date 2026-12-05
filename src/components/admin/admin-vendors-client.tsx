@@ -17,6 +17,8 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { AdminVendorListItemDTO } from "@/features/vendors/admin-service";
 import { createAdminVendorAction } from "@/features/vendors/admin-actions";
@@ -86,7 +88,8 @@ export function AdminVendorsClient({
   const [businessPhone, setBusinessPhone] = useState("");
   const [taxIdentifier, setTaxIdentifier] = useState("");
   const [capabilities, setCapabilities] = useState<VendorCapability[]>(["supplier"]);
-  const [adminNotes, setAdminNotes] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -114,6 +117,11 @@ export function AdminVendorsClient({
       return;
     }
 
+    if (!password || password.trim().length < 6) {
+      setFormError("Vendor portal password must be at least 6 characters.");
+      return;
+    }
+
     setIsSubmitting(true);
     const res = await createAdminVendorAction({
       businessName,
@@ -122,7 +130,7 @@ export function AdminVendorsClient({
       businessPhone: businessPhone || null,
       taxIdentifier: taxIdentifier || null,
       capabilities,
-      adminNotes: adminNotes || null,
+      password: password.trim(),
     });
     setIsSubmitting(false);
 
@@ -131,6 +139,7 @@ export function AdminVendorsClient({
       return;
     }
 
+    setPassword("");
     setIsCreateOpen(false);
     router.push(`/admin/vendors/${res.data.id}`);
     router.refresh();
@@ -462,15 +471,27 @@ export function AdminVendorsClient({
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Admin Notes (Internal)
+                  Vendor Portal Password
                 </label>
-                <textarea
-                  rows={2}
-                  value={adminNotes}
-                  onChange={(e) => setAdminNotes(e.target.value)}
-                  placeholder="Onboarding notes..."
-                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 6 characters for vendor login"
+                    className="w-full px-3 py-2 pr-10 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-ember"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">

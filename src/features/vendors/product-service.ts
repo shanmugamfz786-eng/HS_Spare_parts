@@ -532,10 +532,15 @@ export async function listVendorOwnProducts(vendorId: string, userId?: string | 
     requiredPermission: VENDOR_PERMISSIONS.PRODUCTS_READ,
   });
 
+  if (ctx.vendorId.startsWith("demo-vendor-")) {
+    return { mappings: [], requests: [], catalogueOptions: [] };
+  }
+
   const db = getDb();
   if (!db) return { mappings: [], requests: [], catalogueOptions: [] };
 
-  const [mappings, requests, catalogueOptions] = await Promise.all([
+  try {
+    const [mappings, requests, catalogueOptions] = await Promise.all([
     db
       .select({
         id: vendorProducts.id,
@@ -604,14 +609,21 @@ export async function listVendorOwnProducts(vendorId: string, userId?: string | 
     }
   }
 
-  return {
-    mappings: mappings.map((m) => ({
-      ...m,
-      lowStockThreshold: thresholdMap.get(m.productId) ?? 2,
-    })),
-    requests,
-    catalogueOptions,
-  };
+    return {
+      mappings: mappings.map((m) => ({
+        ...m,
+        lowStockThreshold: thresholdMap.get(m.productId) ?? 2,
+      })),
+      requests,
+      catalogueOptions,
+    };
+  } catch (err) {
+    if (process.env.NODE_ENV === "development") {
+      console.warn("[VendorProducts] DB read fallback:", err instanceof Error ? err.message : String(err));
+      return { mappings: [], requests: [], catalogueOptions: [] };
+    }
+    throw err;
+  }
 }
 
 export async function submitVendorAssociationRequest(

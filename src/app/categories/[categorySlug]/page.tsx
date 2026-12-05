@@ -86,9 +86,10 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   }
 
   // Query catalogue for this category with any active filters
+  // Stock Clearance shows all active spare parts
   const result = await searchProducts({
     ...resolvedSearchParams,
-    category: categorySlug,
+    category: canonicalSlug === "stock-clearance" ? undefined : categorySlug,
   });
 
   const basePath = `/categories/${categorySlug}`;

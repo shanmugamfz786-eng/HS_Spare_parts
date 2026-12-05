@@ -8,6 +8,7 @@ import {
   ShoppingCart,
   Heart,
   ArrowRight,
+  Package,
 } from "lucide-react";
 import { DEMO_FEATURED_PRODUCTS, DemoProduct } from "@/lib/constants/demo-catalog";
 import type { ProductCardDTO } from "@/features/catalogue/schemas";
@@ -75,11 +76,10 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
       primaryImageUrl: p.primaryImageUrl,
     }));
 
-    const seenKeys = new Set(mappedInitial.map((p) => p.sku.toLowerCase()));
-    const fallbackDemo = DEMO_FEATURED_PRODUCTS.filter(
-      (p) => !seenKeys.has(p.sku.toLowerCase())
-    );
-    return [...mappedInitial, ...fallbackDemo];
+    if (mappedInitial.length > 0) {
+      return mappedInitial;
+    }
+    return DEMO_FEATURED_PRODUCTS;
   }, [initialProducts]);
 
   const newProducts = mergedProducts.filter((p) => p.condition === "new");
@@ -144,9 +144,10 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
                   : 0;
 
               const productImage =
-                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
-              const optimizedImage =
-                getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage;
+                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || null;
+              const optimizedImage = productImage
+                ? getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage
+                : null;
 
               return (
                 <div
@@ -155,14 +156,21 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
                 >
                   {/* Product Image Stage */}
                   <div className="relative aspect-[4/3] bg-gray-950 flex items-center justify-center overflow-hidden border-b border-gray-800">
-                    <Image
-                      src={optimizedImage}
-                      alt={product.name}
-                      fill
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                      loading="lazy"
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
-                    />
+                    {optimizedImage ? (
+                      <Image
+                        src={optimizedImage}
+                        alt={product.name}
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                        loading="lazy"
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-1.5 text-gray-500">
+                        <Package className="w-9 h-9 text-gray-600" />
+                        <span className="text-[11px] font-medium text-gray-500">No Image</span>
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#121826] via-transparent to-transparent pointer-events-none" />
 
                     {/* Condition Badge Top Left */}
@@ -291,9 +299,10 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
                   : 0;
 
               const productImage =
-                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || "/images/brakes.jpg";
-              const optimizedImage =
-                getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage;
+                product.primaryImageUrl || PRODUCT_IMAGE_MAP[product.id] || null;
+              const optimizedImage = productImage
+                ? getOptimizedCloudinaryUrl(productImage, "productThumbnail") || productImage
+                : null;
 
               return (
                 <div
@@ -302,14 +311,21 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
                 >
                   {/* Product Image Stage */}
                   <div className="relative aspect-[4/3] bg-gray-950 flex items-center justify-center overflow-hidden border-b border-gray-800">
-                    <Image
-                      src={optimizedImage}
-                      alt={product.name}
-                      fill
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                      loading="lazy"
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
-                    />
+                    {optimizedImage ? (
+                      <Image
+                        src={optimizedImage}
+                        alt={product.name}
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                        loading="lazy"
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-1.5 text-gray-500">
+                        <Package className="w-9 h-9 text-gray-600" />
+                        <span className="text-[11px] font-medium text-gray-500">No Image</span>
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#121826] via-transparent to-transparent pointer-events-none" />
 
                     {/* Condition Badge Top Left */}

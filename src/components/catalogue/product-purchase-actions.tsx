@@ -21,12 +21,14 @@ interface ProductPurchaseActionsProps {
   productId: string;
   inStock: boolean;
   isDemo?: boolean;
+  isAuthenticated?: boolean;
 }
 
 export function ProductPurchaseActions({
   productId,
   inStock,
   isDemo = false,
+  isAuthenticated = false,
 }: ProductPurchaseActionsProps) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -45,6 +47,11 @@ export function ProductPurchaseActions({
   };
 
   const handleAddToCart = () => {
+    if (!isAuthenticated) {
+      router.push("/account?mode=customer");
+      return;
+    }
+
     setNotification(null);
     startTransition(async () => {
       if (isDemo) {
@@ -59,6 +66,11 @@ export function ProductPurchaseActions({
         productId,
         quantity,
       });
+
+      if (res.requiresAuth) {
+        router.push("/account?mode=customer");
+        return;
+      }
 
       if (res.success) {
         setNotification({
@@ -75,6 +87,11 @@ export function ProductPurchaseActions({
   };
 
   const handleBuyNow = () => {
+    if (!isAuthenticated) {
+      router.push("/account?mode=customer");
+      return;
+    }
+
     setNotification(null);
     startTransition(async () => {
       if (isDemo) {
@@ -90,6 +107,11 @@ export function ProductPurchaseActions({
         productId,
         quantity,
       });
+
+      if (res.requiresAuth) {
+        router.push("/account?mode=customer");
+        return;
+      }
 
       if (res.success) {
         router.push("/checkout");
