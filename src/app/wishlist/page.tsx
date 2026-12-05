@@ -89,9 +89,9 @@ export default function WishlistPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
       {/* Page Header Card */}
-      <div className="mb-8 bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <nav aria-label="Breadcrumb" className="mb-1.5">
+      <div className="mb-8 bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <nav aria-label="Breadcrumb">
             <ol className="flex items-center space-x-2 text-xs text-gray-500">
               <li>
                 <Link href="/" className="hover:text-ember transition-colors">
@@ -102,26 +102,25 @@ export default function WishlistPage() {
               <li className="text-gray-900 font-bold">Saved Wishlist</li>
             </ol>
           </nav>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
-              Your Saved Wishlist
-            </h1>
-            {!isLoading && wishlist && wishlist.items.length > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-orange-50 text-ember border border-orange-200">
-                {wishlist.items.length}{" "}
-                {wishlist.items.length === 1 ? "part" : "parts"}
-              </span>
-            )}
-          </div>
+          <Link
+            href="/categories"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600 hover:text-ember transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Browse Spare Parts</span>
+          </Link>
         </div>
-
-        <Link
-          href="/categories"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600 hover:text-ember transition-colors self-start sm:self-auto"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Browse Spare Parts</span>
-        </Link>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
+            Your Saved Wishlist
+          </h1>
+          {!isLoading && wishlist && wishlist.items.length > 0 && (
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-orange-50 text-ember border border-orange-200">
+              {wishlist.items.length}{" "}
+              {wishlist.items.length === 1 ? "part" : "parts"}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Loading State */}

@@ -8,7 +8,7 @@ import {
   isSubcategoryDeleted,
 } from "@/lib/constants/navigation";
 import { getAdminCategories } from "@/features/admin/service";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 export const metadata = {
   title: "All Spare Parts Categories",
@@ -84,31 +84,6 @@ export default async function CategoriesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
         {categories.map((cat) => {
-          if (cat.isDirectLink) {
-            return (
-              <div
-                key={cat.id}
-                className="rounded-2xl bg-gradient-to-br from-[#090D18] via-[#111827] to-[#090D18] text-white border border-gray-800 p-6 flex flex-col justify-between shadow-md"
-              >
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ember text-white text-xs font-bold uppercase tracking-wider mb-3 shadow-xs">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-200 animate-pulse" />
-                    <span>Special Deals</span>
-                  </div>
-                  <h2 className="text-xl font-bold text-white mb-2">{cat.name}</h2>
-                  <p className="text-xs text-gray-300 leading-relaxed mb-6">
-                    Direct access to warehouse stock clearance items and limited-quantity discount spare parts.
-                  </p>
-                </div>
-                <div
-                  className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gray-800/80 border border-gray-700 text-gray-400 text-xs font-bold uppercase tracking-wider cursor-default select-none shadow-sm"
-                >
-                  <span>In-Warehouse Clearance Deals</span>
-                </div>
-              </div>
-            );
-          }
-
           return (
             <div
               key={cat.id}

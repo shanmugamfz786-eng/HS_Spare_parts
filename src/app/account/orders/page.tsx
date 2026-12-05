@@ -46,20 +46,20 @@ export default function CustomerOrdersPage() {
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="flex items-center justify-between pb-6 mb-8 border-b border-gray-200">
+      <div className="pb-6 mb-8 border-b border-gray-200">
+        <Link
+          href="/account"
+          className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-ember transition-colors mb-2"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Account Dashboard</span>
+        </Link>
         <div>
           <h1 className="text-2xl font-black text-gray-900 tracking-tight">Order History</h1>
           <p className="text-xs text-gray-500 mt-1">
             Review past orders, check reservation states, and view snapshot invoices
           </p>
         </div>
-        <Link
-          href="/account"
-          className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-ember transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Account Dashboard</span>
-        </Link>
       </div>
 
       {/* Loading */}

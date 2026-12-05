@@ -196,14 +196,6 @@ export function Footer() {
             </ul>
           </div>
         </div>
-
-        {/* Provisional Claims Disclaimer Note */}
-        <div className="mt-8 pt-6 border-t border-gray-800/60 text-xs text-gray-400 flex items-start gap-2">
-          <Info className="w-4 h-4 text-amber-500/80 flex-shrink-0 mt-0.5" />
-          <span>
-            {STORE_POLICY_CONFIG.claimsDisclaimer}
-          </span>
-        </div>
       </div>
 
       {/* Bottom Legal & Payment Badges Bar */}

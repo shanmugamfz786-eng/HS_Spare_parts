@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { getCartAction } from "@/features/cart/actions";
-import { formatMoney } from "@/lib/money";
+import { getCustomerProfileAction } from "@/features/account/actions";
 import {
   Search,
   ShoppingCart,
@@ -11,19 +11,16 @@ import {
   User,
   Truck,
   Menu,
-  PhoneCall,
-  ShieldCheck,
-  RotateCcw,
 } from "lucide-react";
 import { CategoryNavbar } from "./category-navbar";
 import { MobileNav } from "./mobile-nav";
-import { STORE_CONTACT_CONFIG, STORE_POLICY_CONFIG } from "@/lib/constants/store-config";
+import { STORE_CONTACT_CONFIG } from "@/lib/constants/store-config";
 
 export function Header() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [cartCount, setCartCount] = useState(0);
-  const [cartSubtotalMinor, setCartSubtotalMinor] = useState(0);
+  const [userName, setUserName] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -32,19 +29,28 @@ export function Header() {
         const res = await getCartAction();
         if (active && res.success && res.cart) {
           setCartCount(res.cart.totalQuantity ?? res.cart.items.length);
-          setCartSubtotalMinor(res.cart.subtotalMinor ?? 0);
+        }
+      } catch {
+        // Non-blocking
+      }
+    };
+    const syncUser = async () => {
+      try {
+        const res = await getCustomerProfileAction();
+        if (active && res.success && res.data?.name) {
+          setUserName(res.data.name);
         }
       } catch {
         // Non-blocking
       }
     };
     syncCart();
+    syncUser();
 
     const handleCartUpdated = (e: Event) => {
-      const custom = e as CustomEvent<{ totalQuantity?: number; subtotalMinor?: number; items?: unknown[] } | undefined>;
+      const custom = e as CustomEvent<{ totalQuantity?: number; items?: unknown[] } | undefined>;
       if (custom.detail) {
         setCartCount(custom.detail.totalQuantity ?? custom.detail.items?.length ?? 0);
-        setCartSubtotalMinor(custom.detail.subtotalMinor ?? 0);
       } else {
         syncCart();
       }
@@ -65,65 +71,6 @@ export function Header() {
 
   return (
     <header className="w-full bg-ink-raised border-b border-gray-800 sticky top-0 z-40">
-      {/* Top Utility Announcement Bar */}
-      <div className="bg-ink border-b border-gray-800 text-xs py-1.5 px-4 sm:px-6 lg:px-8 text-gray-400">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="hidden sm:flex items-center gap-4">
-            <span className="flex items-center gap-1.5 text-gray-300">
-              <ShieldCheck className="w-3.5 h-3.5 text-ember" />
-              <span>OEM &amp; OES Parts Standards</span>
-            </span>
-            <span className="text-gray-700">|</span>
-            <span className="flex items-center gap-1.5 text-gray-300">
-              <RotateCcw className="w-3.5 h-3.5 text-ember" />
-              <span>{STORE_POLICY_CONFIG.returnPolicyNote}</span>
-            </span>
-            <span className="text-gray-700">|</span>
-            <span className="flex items-center gap-1.5 text-gray-300">
-              <Truck className="w-3.5 h-3.5 text-ember" />
-              <span>{STORE_POLICY_CONFIG.shippingClaim}</span>
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4">
-            {STORE_CONTACT_CONFIG.isWhatsAppEnabled && STORE_CONTACT_CONFIG.socialLinks.whatsapp ? (
-              <a
-                href={STORE_CONTACT_CONFIG.socialLinks.whatsapp}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-whatsapp hover:text-whatsapp/90 font-medium transition-colors"
-              >
-                <PhoneCall className="w-3 h-3" />
-                <span>{STORE_CONTACT_CONFIG.whatsappDisplay}</span>
-              </a>
-            ) : (
-              <span
-                className="inline-flex items-center gap-1 text-gray-400 font-medium text-xs cursor-default"
-                title="WhatsApp support disabled until official business number is configured."
-              >
-                <PhoneCall className="w-3 h-3 text-gray-500" />
-                <span>{STORE_CONTACT_CONFIG.whatsappDisplay}</span>
-              </span>
-            )}
-            <span className="text-gray-700 hidden sm:inline">|</span>
-            <Link
-              href="/track-order"
-              className="text-gray-300 hover:text-ember transition-colors hidden sm:inline"
-            >
-              Track Order
-            </Link>
-            <span className="text-gray-700 hidden sm:inline">|</span>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 text-ember hover:text-amber-400 font-bold text-xs transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-ember" />
-              <span>Admin Portal</span>
-            </Link>
-          </div>
-        </div>
-      </div>
-
       {/* Main Brand & Search Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
         <div className="flex items-center justify-between gap-4 sm:gap-8">
@@ -202,7 +149,9 @@ export function Header() {
               aria-label="Customer Account"
             >
               <User className="w-5 h-5" />
-              <span className="hidden lg:inline text-xs font-medium">Account</span>
+              <span className="hidden lg:inline text-xs font-medium truncate max-w-[120px]">
+                {userName || "Account"}
+              </span>
             </Link>
 
             {/* Cart Icon with Item Counter */}
@@ -217,9 +166,6 @@ export function Header() {
                   {cartCount}
                 </span>
               </div>
-              <span className="hidden sm:inline text-xs font-semibold text-paper">
-                {formatMoney(cartSubtotalMinor)}
-              </span>
             </Link>
           </div>
         </div>

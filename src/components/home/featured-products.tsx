@@ -82,11 +82,11 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
     return DEMO_FEATURED_PRODUCTS;
   }, [initialProducts]);
 
-  const newProducts = mergedProducts.filter((p) => p.condition === "new");
-  const usedProducts = mergedProducts.filter((p) => p.condition === "used");
+  const newProducts = mergedProducts.filter((p) => p.condition === "new").slice(0, 4);
+  const usedProducts = mergedProducts.filter((p) => p.condition === "used").slice(0, 4);
 
   return (
-    <section id="catalogue-sections" className="py-14 sm:py-20 bg-[#090D18] text-white border-t border-b border-gray-800 space-y-16">
+    <section id="catalogue-sections" className="py-14 sm:py-20 bg-white text-gray-900 border-t border-b border-gray-200 space-y-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Interactive Preview Feedback Banner */}
         {interactiveToast && (
@@ -110,23 +110,19 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
             SECTION 1: NEW SPARE PARTS
             ========================================================================= */}
         <div id="new-spare-parts" className="space-y-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-gray-800">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-gray-200">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span>Factory New Inventory</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
                 New Spare Parts
               </h2>
-              <p className="text-sm text-gray-400 mt-1 max-w-xl">
+              <p className="text-sm text-gray-500 mt-1 max-w-xl">
                 Brand new, unused OEM and aftermarket replacement components in original packaging.
               </p>
             </div>
 
             <Link
               href="/search?condition=new"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-emerald-400 hover:text-emerald-300 transition-colors group"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-emerald-600 hover:text-emerald-700 transition-colors group"
             >
               <span>Explore All New Parts</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -265,23 +261,19 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
             SECTION 2: PRE-OWNED SPARE PARTS
             ========================================================================= */}
         <div id="pre-owned-spare-parts" className="space-y-8 pt-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-gray-800">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-gray-200">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">
-                <span className="w-2 h-2 rounded-full bg-amber-400" />
-                <span>Inspected &amp; Disclosed</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
                 Pre-Owned Spare Parts
               </h2>
-              <p className="text-sm text-gray-400 mt-1 max-w-xl">
+              <p className="text-sm text-gray-500 mt-1 max-w-xl">
                 Tested automotive assemblies and components with disclosed wear notes, physical photographs, and exchange warranty.
               </p>
             </div>
 
             <Link
               href="/search?condition=used"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors group"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-amber-600 hover:text-amber-700 transition-colors group"
             >
               <span>Explore All Pre-Owned Parts</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />

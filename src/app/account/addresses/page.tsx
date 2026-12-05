@@ -192,17 +192,9 @@ export default function AddressesPage() {
             <MapPin className="w-8 h-8 text-gray-400" />
           </div>
           <h2 className="text-lg font-bold text-gray-900 mb-1">No Saved Addresses</h2>
-          <p className="text-xs text-gray-600 mb-6 leading-relaxed">
+          <p className="text-xs text-gray-600 leading-relaxed">
             Add your primary workshop or home delivery address to streamline future orders.
           </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="btn-primary inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold uppercase tracking-wider shadow-md"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Delivery Address</span>
-          </button>
         </div>
       )}
 

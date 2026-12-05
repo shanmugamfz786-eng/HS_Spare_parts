@@ -165,11 +165,33 @@ export function FeaturedCategories({ categories: customCategories }: FeaturedCat
 
         {/* 12-Category Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {CATEGORY_TILES.map((cat) => {
+          {(customCategories && customCategories.length > 0
+            ? customCategories
+                .filter(
+                  (custom) =>
+                    custom.slug !== "stock-clearance" &&
+                    custom.name.trim().toLowerCase() !== "stock clearance"
+                )
+                .map((custom) => {
+                const tile = CATEGORY_TILES.find((t) => t.slug === custom.slug);
+                return {
+                  name: custom.name || tile?.name || custom.slug,
+                  slug: custom.slug,
+                  icon: tile?.icon || Layers,
+                  image: tile?.image || "/images/brakes.jpg",
+                  description: tile?.description || `Browse genuine ${custom.name} replacement parts.`,
+                  highlightedParts: tile?.highlightedParts || [],
+                  customImageUrl: custom.imageUrl,
+                };
+              })
+            : CATEGORY_TILES.map((tile) => ({
+                ...tile,
+                customImageUrl: null as string | null | undefined,
+              }))
+          ).map((cat) => {
             const Icon = cat.icon;
-            const customMatch = customCategories?.find((c) => c.slug === cat.slug);
-            const displayImageUrl = customMatch?.imageUrl
-              ? getOptimizedCloudinaryUrl(customMatch.imageUrl, {
+            const displayImageUrl = cat.customImageUrl
+              ? getOptimizedCloudinaryUrl(cat.customImageUrl, {
                   width: 600,
                   height: 360,
                   crop: "fill",
