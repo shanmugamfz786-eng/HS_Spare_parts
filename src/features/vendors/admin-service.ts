@@ -669,6 +669,30 @@ export async function createAdminVendor(
   }
 }
 
+export async function deleteAdminVendor(
+  vendorId: string,
+  userOverride?: SafeUser | null
+): Promise<void> {
+  await requireVendorAdmin(userOverride);
+
+  const db = getDb();
+  if (!db) {
+    throw new Error("DATABASE_UNAVAILABLE: Database connection is not configured.");
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(vendorCapabilities).where(eq(vendorCapabilities.vendorId, vendorId));
+    await tx.delete(vendorUsers).where(eq(vendorUsers.vendorId, vendorId));
+    const [removed] = await tx
+      .delete(vendors)
+      .where(eq(vendors.id, vendorId))
+      .returning({ id: vendors.id });
+    if (!removed) {
+      throw new Error("Vendor not found or already deleted.");
+    }
+  });
+}
+
 export async function updateAdminVendor(
   rawInput: UpdateVendorInput,
   userOverride?: SafeUser | null

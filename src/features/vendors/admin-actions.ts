@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   createAdminVendor,
   updateAdminVendor,
+  deleteAdminVendor,
   transitionAdminVendorStatus,
   upsertAdminVendorAddress,
   addAdminVendorDocument,
@@ -35,6 +36,21 @@ export async function createAdminVendorAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to create vendor.",
+    };
+  }
+}
+
+export async function deleteAdminVendorAction(
+  vendorId: string
+): Promise<ActionResult> {
+  try {
+    await deleteAdminVendor(vendorId);
+    revalidatePath("/admin/vendors");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to delete vendor.",
     };
   }
 }

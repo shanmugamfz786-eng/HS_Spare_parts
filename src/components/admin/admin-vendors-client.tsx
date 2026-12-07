@@ -19,9 +19,13 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Trash2,
 } from "lucide-react";
 import type { AdminVendorListItemDTO } from "@/features/vendors/admin-service";
-import { createAdminVendorAction } from "@/features/vendors/admin-actions";
+import {
+  createAdminVendorAction,
+  deleteAdminVendorAction,
+} from "@/features/vendors/admin-actions";
 import type { VendorCapability, VendorStatus } from "@/lib/db/schema/vendors";
 
 interface AdminVendorsClientProps {
@@ -82,6 +86,23 @@ export function AdminVendorsClient({
 
   // Create modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [vendorToDelete, setVendorToDelete] = useState<AdminVendorListItemDTO | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDeleteVendor = async () => {
+    if (!vendorToDelete) return;
+    setDeleteError(null);
+    setIsDeleting(true);
+    const res = await deleteAdminVendorAction(vendorToDelete.id);
+    setIsDeleting(false);
+    if (!res.success) {
+      setDeleteError(res.error || "Failed to delete vendor.");
+      return;
+    }
+    setVendorToDelete(null);
+    window.location.reload();
+  };
   const [businessName, setBusinessName] = useState("");
   const [contactPerson, setContactPerson] = useState("");
   const [businessEmail, setBusinessEmail] = useState("");
@@ -292,13 +313,26 @@ export function AdminVendorsClient({
                             </span>
                           ))}
                       </div>
-                      <Link
-                        href={`/admin/vendors/${v.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-ember hover:underline shrink-0"
-                      >
-                        <span>Manage</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </Link>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <Link
+                          href={`/admin/vendors/${v.id}`}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-ember hover:underline"
+                        >
+                          <span>Manage</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError(null);
+                            setVendorToDelete(v);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -365,13 +399,26 @@ export function AdminVendorsClient({
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <Link
-                          href={`/admin/vendors/${v.id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:border-ember hover:text-ember text-[11px] font-bold text-gray-700 transition-colors"
-                        >
-                          <span>Manage</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </Link>
+                        <div className="inline-flex items-center gap-2">
+                          <Link
+                            href={`/admin/vendors/${v.id}`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:border-ember hover:text-ember text-[11px] font-bold text-gray-700 transition-colors"
+                          >
+                            <span>Manage</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setVendorToDelete(v);
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[11px] font-bold text-red-600 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -570,6 +617,58 @@ export function AdminVendorsClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Vendor Confirmation Modal */}
+      {vendorToDelete && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-black text-gray-900">Delete Vendor?</h2>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Are you sure you want to permanently delete{" "}
+                    <span className="font-bold text-gray-900">{vendorToDelete.businessName}</span>?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVendorToDelete(null)}
+                  className="text-gray-400 hover:text-gray-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {deleteError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVendorToDelete(null)}
+                  disabled={isDeleting}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteVendor}
+                  disabled={isDeleting}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Delete Vendor</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
