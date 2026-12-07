@@ -169,21 +169,21 @@ export function AdminVendorsClient({
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-ember/10 border border-ember/20 flex items-center justify-center text-ember shrink-0">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-ember to-ember-deep flex items-center justify-center text-white shadow-sm shrink-0">
             <Store className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-black text-gray-900 tracking-tight">
+              <h1 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
                 Vendor Directory
               </h1>
-              <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
+              <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200">
                 {initialTotalCount} Total
               </span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
-              Register suppliers and marketplace sellers, assign capabilities, and review verification records.
+              Register suppliers and marketplace sellers, assign capabilities, and manage verification records.
             </p>
           </div>
         </div>
@@ -194,11 +194,37 @@ export function AdminVendorsClient({
             setFormError(null);
             setIsCreateOpen(true);
           }}
-          className="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          className="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer self-stretch sm:self-auto shadow-sm"
         >
           <Plus className="w-4 h-4" />
           <span>Register Vendor</span>
         </button>
+      </div>
+
+      {/* Quick KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Total Vendors</p>
+          <p className="text-2xl font-black text-gray-900 mt-1">{initialTotalCount}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Active</p>
+          <p className="text-2xl font-black text-gray-900 mt-1">
+            {initialItems.filter((v) => v.status === "active").length}
+          </p>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600">Pending Review</p>
+          <p className="text-2xl font-black text-gray-900 mt-1">
+            {initialItems.filter((v) => v.status === "pending_review").length}
+          </p>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">Suppliers</p>
+          <p className="text-2xl font-black text-gray-900 mt-1">
+            {initialItems.filter((v) => v.capabilities.some((c) => c.capability === "supplier" && c.status !== "inactive")).length}
+          </p>
+        </div>
       </div>
 
       {/* Filters */}
@@ -359,13 +385,20 @@ export function AdminVendorsClient({
                   return (
                     <tr key={v.id} className="hover:bg-gray-50/70 transition-colors">
                       <td className="py-3.5 px-4">
-                        <Link
-                          href={`/admin/vendors/${v.id}`}
-                          className="font-bold text-gray-900 hover:text-ember transition-colors block"
-                        >
-                          {v.businessName}
-                        </Link>
-                        <span className="text-[11px] text-gray-500">{v.businessEmail}</span>
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center font-black text-xs text-gray-700 shrink-0">
+                            {v.businessName.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/admin/vendors/${v.id}`}
+                              className="font-bold text-gray-900 hover:text-ember transition-colors block truncate"
+                            >
+                              {v.businessName}
+                            </Link>
+                            <span className="text-[11px] text-gray-500 truncate block">{v.businessEmail}</span>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-mono text-[11px] text-gray-700">
                         {v.vendorCode || <span className="text-gray-400 italic">Pending</span>}
