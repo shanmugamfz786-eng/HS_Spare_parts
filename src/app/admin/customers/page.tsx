@@ -81,16 +81,26 @@ export default async function AdminCustomersPage() {
         }
       }
 
-      customerList = allUsers.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        phone: u.phone,
-        status: u.status,
-        rolesList: rolesByUser.get(u.id) || ["customer"],
-        ordersCount: ordersByUser.get(u.id) || 0,
-        createdAt: u.createdAt,
-      }));
+      const staffRoles = new Set<string>([
+        ROLES.ADMINISTRATOR,
+        ROLES.SUPER_ADMINISTRATOR,
+        ROLES.ORDER_MANAGER,
+        ROLES.CATALOGUE_MANAGER,
+        ROLES.INVENTORY_MANAGER,
+      ]);
+
+      customerList = allUsers
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          status: u.status,
+          rolesList: rolesByUser.get(u.id) || ["customer"],
+          ordersCount: ordersByUser.get(u.id) || 0,
+          createdAt: u.createdAt,
+        }))
+        .filter((u) => !u.rolesList.some((r) => staffRoles.has(r)));
 
       setAdminCache("admin:customers_list", customerList);
     } catch (err) {
