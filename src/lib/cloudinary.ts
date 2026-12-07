@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { getDb } from "@/lib/db";
 import { mediaUploadSessions, type MediaUploadSession } from "@/lib/db/schema/media";
-import { eq, and, inArray, asc } from "drizzle-orm";
+import { eq, and, inArray, asc, sql } from "drizzle-orm";
 import { checkSharedRateLimit } from "@/lib/auth/rate-limit";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import { assertAdminCatalogueAccess } from "@/features/admin/service";
@@ -511,7 +511,7 @@ export async function getCloudinaryUploadParams(options?: {
     } catch (insertErr) {
       const msg = insertErr instanceof Error ? insertErr.message : String(insertErr);
       if (msg.includes("does not exist") || (insertErr as { code?: string })?.code === "42P01") {
-        await db.execute(sql`
+        await (db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql`
           CREATE TABLE IF NOT EXISTS "media_upload_sessions" (
             "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
             "cloud_name" varchar(64) NOT NULL,
