@@ -509,11 +509,26 @@ export async function getCloudinaryUploadParams(options?: {
         expiresAt,
       });
     } catch (insertErr) {
-      throw new Error(
-        `DATABASE_ERROR: Failed to establish durable upload session: ${
-          insertErr instanceof Error ? insertErr.message : "Insert failed"
-        }`
-      );
+      const msg = insertErr instanceof Error ? insertErr.message : String(insertErr);
+      if (msg.includes("does not exist") || (insertErr as { code?: string })?.code === "42P01") {
+        setInMemoryUploadSession(sessionId, {
+          id: sessionId,
+          cloudName: safeCloudName,
+          canonicalPublicId: fullPublicId,
+          resourceType: "image",
+          deliveryType: "upload",
+          folder: targetFolder,
+          createdByActorId: user.id,
+          status: "authorization_created",
+          expiresAt,
+        });
+      } else {
+        throw new Error(
+          `DATABASE_ERROR: Failed to establish durable upload session: ${
+            insertErr instanceof Error ? insertErr.message : "Insert failed"
+          }`
+        );
+      }
     }
   } else {
     // Record in-memory demo session for development/demo mode
