@@ -2,18 +2,24 @@ import React from "react";
 import { HeroSection } from "@/components/home/hero-section";
 import { ShopByBrand } from "@/components/home/shop-by-brand";
 import { FeaturedProducts } from "@/components/home/featured-products";
-import {
-  getStorefrontBrands,
-} from "@/server/catalogue/storefront-service";
+import { getAdminBrands } from "@/features/admin/service";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [brands, latestSearch] = await Promise.all([
-    getStorefrontBrands(),
+  const [adminBrands, latestSearch] = await Promise.all([
+    getAdminBrands(null, { allowPublic: true }),
     searchProducts({ page: 1, pageSize: 24, sort: "newest" }),
   ]);
+
+  const brands = adminBrands
+    .filter((b) => b.status === "active")
+    .map((b) => ({
+      name: b.name,
+      queryParam: b.name,
+      logoUrl: b.logoUrl ?? null,
+    }));
 
   return (
     <div className="w-full flex flex-col bg-white">

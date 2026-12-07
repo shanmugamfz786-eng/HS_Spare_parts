@@ -113,10 +113,6 @@ export async function getStorefrontCategories(): Promise<StorefrontCategoryDTO[]
  * Strictly exposes only public-facing fields.
  */
 export async function getStorefrontBrands(): Promise<StorefrontBrandDTO[]> {
-  if (isCacheEnabled() && brandsCache && Date.now() - brandsCache.timestamp < STOREFRONT_CACHE_TTL_MS) {
-    return brandsCache.data;
-  }
-
   if (isDatabaseConfigured()) {
     const db = getDb();
     if (!db) {
@@ -143,22 +139,13 @@ export async function getStorefrontBrands(): Promise<StorefrontBrandDTO[]> {
 
       let merged: StorefrontBrandDTO[] = dbList;
 
-      // Mirror Admin Brands: include active master brands not yet overridden in DB
-      if (rows.length > 0 || isExplicitDevOrTest()) {
-        const existingSlugs = new Set(rows.map((r) => r.slug.toLowerCase()));
-        const existingNames = new Set(rows.map((r) => r.name.toLowerCase()));
-        const masterExtras: StorefrontBrandDTO[] = getInMemoryBrands()
-          .filter(
-            (m) =>
-              !existingSlugs.has(m.slug.toLowerCase()) &&
-              !existingNames.has(m.name.toLowerCase())
-          )
-          .map((m) => ({
-            name: m.name,
-            queryParam: m.name,
-            logoUrl: m.logoUrl ?? null,
-          }));
-        merged = [...dbList, ...masterExtras];
+      // Only fall back to in-memory master brands in explicit dev/test when DB has no brands yet
+      if (rows.length === 0 && isExplicitDevOrTest()) {
+        merged = getInMemoryBrands().map((m) => ({
+          name: m.name,
+          queryParam: m.name,
+          logoUrl: m.logoUrl ?? null,
+        }));
       }
 
       // Filter out brands explicitly deleted by Admin in siteSettings

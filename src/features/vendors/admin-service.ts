@@ -473,6 +473,53 @@ export async function createAdminVendor(
   };
 
   try {
+    // Auto-create vendor tables if missing in production DB
+    const regCheck = await (db as unknown as { execute: (q: unknown) => Promise<{ rows: Array<{ reg: string | null }> }> }).execute(
+      sql`SELECT to_regclass('public.vendors') AS reg`
+    );
+    if (!regCheck.rows[0]?.reg) {
+      await (db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql`
+        CREATE TABLE IF NOT EXISTS "vendors" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+          "vendor_code" varchar(50) UNIQUE,
+          "business_name" varchar(255) NOT NULL,
+          "slug" varchar(255) NOT NULL UNIQUE,
+          "contact_person" varchar(255),
+          "business_email" varchar(255) NOT NULL,
+          "business_phone" varchar(50),
+          "tax_identifier" varchar(100),
+          "status" varchar(32) DEFAULT 'pending_review' NOT NULL,
+          "admin_notes" text,
+          "rejection_reason" text,
+          "approved_at" timestamp with time zone,
+          "approved_by" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS "vendor_capabilities" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+          "vendor_id" uuid NOT NULL REFERENCES "vendors"("id") ON DELETE CASCADE,
+          "capability" varchar(50) NOT NULL,
+          "status" varchar(32) DEFAULT 'pending' NOT NULL,
+          "granted_at" timestamp with time zone,
+          "granted_by" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+          UNIQUE("vendor_id", "capability")
+        );
+        CREATE TABLE IF NOT EXISTS "vendor_users" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+          "vendor_id" uuid NOT NULL REFERENCES "vendors"("id") ON DELETE CASCADE,
+          "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+          "role" varchar(50) DEFAULT 'owner' NOT NULL,
+          "status" varchar(32) DEFAULT 'active' NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+          "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+          UNIQUE("vendor_id", "user_id")
+        );
+      `);
+    }
+
     // Prevent accidental duplicate vendors by email or slug
     const existing = await db
       .select({ id: vendors.id, businessEmail: vendors.businessEmail, slug: vendors.slug })

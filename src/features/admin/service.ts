@@ -3298,9 +3298,12 @@ export async function updateAdminCategoryImage(
  * Loads brands for administrative management.
  */
 export async function getAdminBrands(
-  userOverride?: SafeUser | null
+  userOverride?: SafeUser | null,
+  options?: { allowPublic?: boolean }
 ): Promise<AdminBrandItem[]> {
-  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ, userOverride);
+  if (!options?.allowPublic) {
+    await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ, userOverride);
+  }
 
   const cacheKey = "admin:brands";
   if (!userOverride) {

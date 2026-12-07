@@ -214,19 +214,6 @@ export function AdminProductsClient({
         </div>
 
         <div className="flex items-center gap-3">
-          {products.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteAllError(null);
-                setShowDeleteAllModal(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 transition-all cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Delete All</span>
-            </button>
-          )}
           <Link
             href="/admin/products/new"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ember text-white text-xs font-bold hover:bg-ember/90 transition-all shadow-xs cursor-pointer"

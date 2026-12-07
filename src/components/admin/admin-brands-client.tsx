@@ -786,28 +786,6 @@ export function AdminBrandsClient({
               )}
             </div>
 
-            {/* Brand Group Filter Chips */}
-            <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-thin">
-              {[
-                { id: "all", label: "All" },
-                { id: "car_make", label: "Car Makes" },
-                { id: "oem_genuine", label: "OEM Spares" },
-                { id: "aftermarket", label: "Aftermarket" },
-              ].map((grp) => (
-                <button
-                  key={grp.id}
-                  type="button"
-                  onClick={() => setBrandGroupFilter(grp.id)}
-                  className={`text-[11px] px-2.5 py-1 rounded-lg font-bold shrink-0 transition-all cursor-pointer ${brandGroupFilter === grp.id
-                    ? "bg-gray-900 text-white shadow-xs"
-                    : "bg-gray-100 hover:bg-gray-200 text-gray-600"
-                    }`}
-                >
-                  {grp.label}
-                </button>
-              ))}
-            </div>
-
             {/* Vertical Scrollable Brand List */}
             <div className="space-y-1.5 max-h-[600px] overflow-y-auto pr-1 scrollbar-thin">
               {filteredBrands.map((brand) => {
@@ -1323,19 +1301,6 @@ export function AdminBrandsClient({
                   key={brand.id}
                   className="bg-white rounded-2xl border border-gray-200/90 p-4 flex flex-col items-center text-center shadow-2xs hover:shadow-md transition-all group relative"
                 >
-                  {/* Delete Brand Quick Action */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBrandToDelete(brand);
-                      setDeleteBrandError(null);
-                    }}
-                    className="absolute top-2.5 right-2.5 p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                    title={`Delete ${brand.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-
                   {/* Emblem Circle */}
                   <div className="w-16 h-16 rounded-full border border-gray-200 bg-[#F8F9FA] flex items-center justify-center overflow-hidden mb-3 shadow-inner group-hover:border-ember transition-colors">
                     {brand.logoUrl ? (
@@ -1367,18 +1332,6 @@ export function AdminBrandsClient({
                     >
                       <Edit2 className="w-3 h-3" />
                       <span>Manage Logo</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedBrandSlug(brand.slug);
-                        setViewMode("explorer");
-                      }}
-                      className="w-full inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 text-[11px] font-bold transition-colors cursor-pointer"
-                    >
-                      <Layers className="w-3 h-3 text-ember" />
-                      <span>View Categories</span>
                     </button>
 
                     <button
