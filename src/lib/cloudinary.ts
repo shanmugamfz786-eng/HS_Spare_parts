@@ -511,7 +511,35 @@ export async function getCloudinaryUploadParams(options?: {
     } catch (insertErr) {
       const msg = insertErr instanceof Error ? insertErr.message : String(insertErr);
       if (msg.includes("does not exist") || (insertErr as { code?: string })?.code === "42P01") {
-        setInMemoryUploadSession(sessionId, {
+        await db.execute(sql`
+          CREATE TABLE IF NOT EXISTS "media_upload_sessions" (
+            "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+            "cloud_name" varchar(64) NOT NULL,
+            "canonical_public_id" varchar(255) NOT NULL,
+            "resource_type" varchar(32) DEFAULT 'image' NOT NULL,
+            "delivery_type" varchar(32) DEFAULT 'upload' NOT NULL,
+            "folder" varchar(64) NOT NULL,
+            "created_by_actor_id" uuid NOT NULL,
+            "status" varchar(32) DEFAULT 'authorization_created' NOT NULL,
+            "upload_verified_at" timestamp with time zone,
+            "cloudinary_version" varchar(32),
+            "uploaded_bytes" integer,
+            "upload_proof" jsonb,
+            "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+            "expires_at" timestamp with time zone NOT NULL,
+            "last_updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+            "committed_at" timestamp with time zone,
+            "committed_entity_type" varchar(64),
+            "committed_entity_id" varchar(255),
+            "cleanup_intent_at" timestamp with time zone,
+            "deleted_at" timestamp with time zone,
+            "lease_version" integer DEFAULT 0 NOT NULL,
+            "locked_at" timestamp with time zone,
+            "lease_expires_at" timestamp with time zone,
+            "locked_by_worker" varchar(128)
+          )
+        `);
+        await db.insert(mediaUploadSessions).values({
           id: sessionId,
           cloudName: safeCloudName,
           canonicalPublicId: fullPublicId,
@@ -520,22 +548,7 @@ export async function getCloudinaryUploadParams(options?: {
           folder: targetFolder,
           createdByActorId: user.id,
           status: "authorization_created",
-          createdAt: new Date(),
           expiresAt,
-          lastUpdatedAt: new Date(),
-          uploadVerifiedAt: null,
-          cloudinaryVersion: null,
-          uploadedBytes: null,
-          uploadProof: null,
-          committedAt: null,
-          committedEntityType: null,
-          committedEntityId: null,
-          cleanupIntentAt: null,
-          deletedAt: null,
-          leaseVersion: 0,
-          lockedAt: null,
-          leaseExpiresAt: null,
-          lockedByWorker: null,
         });
       } else {
         throw new Error(
