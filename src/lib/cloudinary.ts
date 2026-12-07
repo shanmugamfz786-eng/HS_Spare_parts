@@ -6,7 +6,34 @@ import { eq, and, inArray, asc, sql } from "drizzle-orm";
 import { checkSharedRateLimit } from "@/lib/auth/rate-limit";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import { assertAdminCatalogueAccess } from "@/features/admin/service";
-import type { SafeUser } from "@/features/auth/service";
+import { getCurrentUser, type SafeUser } from "@/features/auth/service";
+import { vendorUsers } from "@/lib/db/schema/vendors";
+
+async function assertCatalogueOrVendorUploadAccess(
+  permission: (typeof PERMISSIONS)[keyof typeof PERMISSIONS],
+  userOverride?: SafeUser | null
+): Promise<SafeUser> {
+  try {
+    return await assertAdminCatalogueAccess(permission, userOverride);
+  } catch (adminErr) {
+    const candidate = userOverride ?? (await getCurrentUser());
+    if (candidate) {
+      const db = getDb();
+      if (!db) {
+        return candidate;
+      }
+      const [vu] = await db
+        .select({ id: vendorUsers.id })
+        .from(vendorUsers)
+        .where(eq(vendorUsers.userId, candidate.id))
+        .limit(1);
+      if (vu) {
+        return candidate;
+      }
+    }
+    throw adminErr;
+  }
+}
 import {
   getInMemoryUploadSessionById,
   setInMemoryUploadSession,
@@ -414,7 +441,7 @@ export async function getCloudinaryUploadParams(options?: {
   dbOverride?: unknown;
 }): Promise<CloudinarySignedUploadParams> {
   // 1. Authorize admin/catalogue permissions (rejects customers and unauthenticated users)
-  const user = await assertAdminCatalogueAccess(
+  const user = await assertCatalogueOrVendorUploadAccess(
     PERMISSIONS.CATALOGUE_WRITE,
     options?.userOverride
   );
@@ -686,7 +713,7 @@ export async function confirmUploadProof(
   }
 ): Promise<ConfirmUploadProofResult> {
   // 1. Authorize admin/catalogue permissions
-  const user = await assertAdminCatalogueAccess(
+  const user = await assertCatalogueOrVendorUploadAccess(
     PERMISSIONS.CATALOGUE_WRITE,
     options?.userOverride
   );
