@@ -137,22 +137,6 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
                 const hasSub = category.subcategories && category.subcategories.length > 0;
                 const isExpanded = expandedCategory === category.id;
 
-                if (category.isDirectLink) {
-                  return (
-                    <li key={category.id}>
-                      <div className="flex items-center justify-between px-3 py-2 text-xs font-bold uppercase tracking-wider rounded-brand text-amber-400 bg-ember/10 cursor-default select-none">
-                        <span className="flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{category.name}</span>
-                        </span>
-                        <span className="text-[10px] text-amber-300/80 font-medium tracking-normal normal-case">
-                          Warehouse Deals
-                        </span>
-                      </div>
-                    </li>
-                  );
-                }
-
                 return (
                   <li key={category.id} className="rounded-brand overflow-hidden">
                     <div className="flex items-center justify-between hover:bg-ink-raised rounded-brand">
