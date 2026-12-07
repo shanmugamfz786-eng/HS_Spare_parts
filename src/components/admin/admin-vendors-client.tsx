@@ -141,7 +141,7 @@ export function AdminVendorsClient({
 
     setPassword("");
     setIsCreateOpen(false);
-    router.refresh();
+    window.location.reload();
   };
 
   return (
