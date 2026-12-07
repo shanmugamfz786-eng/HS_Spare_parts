@@ -248,7 +248,65 @@ export function AdminVendorsClient({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Mobile Card View */}
+            <div className="md:hidden divide-y divide-gray-100">
+              {initialItems.map((v) => {
+                const badge = STATUS_BADGES[v.status] || STATUS_BADGES.pending_review;
+                const BadgeIcon = badge.icon;
+                return (
+                  <div key={v.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/admin/vendors/${v.id}`}
+                          className="font-bold text-sm text-gray-900 hover:text-ember transition-colors block truncate"
+                        >
+                          {v.businessName}
+                        </Link>
+                        <p className="text-[11px] text-gray-500 truncate">{v.businessEmail}</p>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${badge.className}`}
+                      >
+                        <BadgeIcon className="w-3 h-3" />
+                        <span>{badge.label}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
+                      <span>{v.contactPerson || "—"} {v.businessPhone ? `• ${v.businessPhone}` : ""}</span>
+                      <span className="font-mono text-gray-500">{v.vendorCode || "Pending"}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap gap-1">
+                        {v.capabilities
+                          .filter((c) => c.status !== "inactive")
+                          .map((c) => (
+                            <span
+                              key={c.capability}
+                              className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 text-[10px] font-semibold"
+                            >
+                              {c.capability === "supplier" ? "Supplier" : "Marketplace"}
+                            </span>
+                          ))}
+                      </div>
+                      <Link
+                        href={`/admin/vendors/${v.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-ember hover:underline shrink-0"
+                      >
+                        <span>Manage</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-[#F8F9FA] border-b border-gray-200 text-gray-500 uppercase text-[10px] tracking-wider font-bold">
@@ -321,6 +379,7 @@ export function AdminVendorsClient({
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         {/* Pagination */}
