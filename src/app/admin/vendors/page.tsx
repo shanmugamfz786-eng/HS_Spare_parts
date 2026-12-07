@@ -1,4 +1,5 @@
 import React from "react";
+import { unstable_noStore as noStore } from "next/cache";
 import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, hasRole, hasPermission, PERMISSIONS } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
@@ -22,6 +23,7 @@ interface AdminVendorsPageProps {
 }
 
 export default async function AdminVendorsPage({ searchParams }: AdminVendorsPageProps) {
+  noStore();
   const currentUser = await getCurrentAdminUser();
 
   const isAuthorized =
