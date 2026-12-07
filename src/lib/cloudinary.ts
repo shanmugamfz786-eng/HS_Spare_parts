@@ -520,7 +520,22 @@ export async function getCloudinaryUploadParams(options?: {
           folder: targetFolder,
           createdByActorId: user.id,
           status: "authorization_created",
+          createdAt: new Date(),
           expiresAt,
+          lastUpdatedAt: new Date(),
+          uploadVerifiedAt: null,
+          cloudinaryVersion: null,
+          uploadedBytes: null,
+          uploadProof: null,
+          committedAt: null,
+          committedEntityType: null,
+          committedEntityId: null,
+          cleanupIntentAt: null,
+          deletedAt: null,
+          leaseVersion: 0,
+          lockedAt: null,
+          leaseExpiresAt: null,
+          lockedByWorker: null,
         });
       } else {
         throw new Error(
