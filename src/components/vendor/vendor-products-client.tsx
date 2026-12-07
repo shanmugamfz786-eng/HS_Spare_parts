@@ -15,8 +15,12 @@ import {
   BadgeCheck,
   Wrench,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
-import { vendorSubmitChangeRequestAction } from "@/features/vendors/product-actions";
+import {
+  vendorSubmitChangeRequestAction,
+  deleteVendorProductAction,
+} from "@/features/vendors/product-actions";
 import { formatMoney } from "@/lib/money";
 
 interface VendorProductItem {
@@ -52,6 +56,20 @@ export function VendorProductsClient({
   const [conditionFilter, setConditionFilter] = useState<"all" | "new" | "used">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [stockFilter, setStockFilter] = useState<"all" | "out_of_stock">("all");
+
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+
+  const handleDeleteProduct = async (productId: string, productName: string) => {
+    if (!window.confirm(`Delete "${productName}"? This cannot be undone.`)) return;
+    setDeletingProductId(productId);
+    const res = await deleteVendorProductAction(productId);
+    setDeletingProductId(null);
+    if (!res.success) {
+      alert(res.error || "Failed to delete product.");
+      return;
+    }
+    window.location.reload();
+  };
 
   // Quick Price & Stock Edit Modal
   const [editingItem, setEditingItem] = useState<VendorProductItem | null>(null);
@@ -351,13 +369,24 @@ export function VendorProductsClient({
                     </td>
                     {canWrite && (
                       <td className="py-3 px-4 text-right">
-                        <Link
-                          href={`/vendor/products/${m.productId}/edit`}
-                          className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:border-gray-900 hover:text-gray-900 text-[11px] font-bold inline-flex items-center gap-1"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Edit Product</span>
-                        </Link>
+                        <div className="inline-flex items-center gap-2">
+                          <Link
+                            href={`/vendor/products/${m.productId}/edit`}
+                            className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:border-gray-900 hover:text-gray-900 text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit Product</span>
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={deletingProductId === m.productId}
+                            onClick={() => handleDeleteProduct(m.productId, m.productName)}
+                            className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

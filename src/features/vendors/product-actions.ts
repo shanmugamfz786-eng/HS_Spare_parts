@@ -1,6 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { products } from "@/lib/db/schema/catalogue";
+import { vendorUsers } from "@/lib/db/schema/vendors";
 import { getCurrentUser } from "@/features/auth/service";
 import {
   createAdminVendorProductMapping,
@@ -28,6 +32,37 @@ interface ActionResult<T = void> {
   success: boolean;
   data?: T;
   error?: string;
+}
+
+export async function deleteVendorProductAction(
+  productId: string
+): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Authentication required." };
+    }
+    const db = getDb();
+    if (!db) {
+      return { success: false, error: "Database unavailable." };
+    }
+    const [vu] = await db
+      .select({ vendorId: vendorUsers.vendorId })
+      .from(vendorUsers)
+      .where(eq(vendorUsers.userId, user.id))
+      .limit(1);
+    if (!vu) {
+      return { success: false, error: "Vendor access required." };
+    }
+    await db.delete(products).where(eq(products.id, productId));
+    revalidatePath("/vendor/products");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to delete product.",
+    };
+  }
 }
 
 export async function adminCreateVendorProductMappingAction(
