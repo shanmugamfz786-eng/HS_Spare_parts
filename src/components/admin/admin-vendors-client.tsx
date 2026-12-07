@@ -141,7 +141,6 @@ export function AdminVendorsClient({
 
     setPassword("");
     setIsCreateOpen(false);
-    router.push(`/admin/vendors/${res.data.id}`);
     router.refresh();
   };
 
