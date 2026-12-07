@@ -86,7 +86,7 @@ export default async function AdminCustomersPage() {
         ROLES.SUPER_ADMINISTRATOR,
         ROLES.ORDER_MANAGER,
         ROLES.CATALOGUE_MANAGER,
-        ROLES.INVENTORY_MANAGER,
+        ROLES.SUPPORT_STAFF,
       ]);
 
       customerList = allUsers
