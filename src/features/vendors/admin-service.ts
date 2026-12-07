@@ -513,12 +513,18 @@ export async function createAdminVendor(
           "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
           "role" varchar(50) DEFAULT 'owner' NOT NULL,
           "status" varchar(32) DEFAULT 'active' NOT NULL,
+          "invited_by" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+          "is_primary" boolean DEFAULT false NOT NULL,
           "created_at" timestamp with time zone DEFAULT now() NOT NULL,
           "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
           UNIQUE("vendor_id", "user_id")
         );
       `);
     }
+    await (db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql`
+      ALTER TABLE "vendor_users" ADD COLUMN IF NOT EXISTS "invited_by" uuid REFERENCES "users"("id") ON DELETE SET NULL;
+      ALTER TABLE "vendor_users" ADD COLUMN IF NOT EXISTS "is_primary" boolean DEFAULT false NOT NULL;
+    `);
 
     // Prevent accidental duplicate vendors by email or slug
     const existing = await db
