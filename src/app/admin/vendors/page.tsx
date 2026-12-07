@@ -50,6 +50,7 @@ export default async function AdminVendorsPage({ searchParams }: AdminVendorsPag
     totalPages: 0,
   };
 
+  let loadError: string | null = null;
   try {
     data = await listAdminVendors(
       {
@@ -62,19 +63,27 @@ export default async function AdminVendorsPage({ searchParams }: AdminVendorsPag
       currentUser
     );
   } catch (err) {
-    console.warn("[AdminVendors] DB read fallback:", err instanceof Error ? err.message : String(err));
+    loadError = err instanceof Error ? err.message : String(err);
+    console.warn("[AdminVendors] DB read fallback:", loadError);
   }
 
   return (
-    <AdminVendorsClient
-      initialItems={data.items}
-      initialTotalCount={data.totalCount}
-      initialPage={data.page}
-      initialPageSize={data.pageSize}
-      initialTotalPages={data.totalPages}
-      initialSearch={search}
-      initialStatus={status}
-      initialCapability={capability}
-    />
+    <>
+      {loadError && (
+        <div className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+          Failed to load vendors: {loadError}
+        </div>
+      )}
+      <AdminVendorsClient
+        initialItems={data.items}
+        initialTotalCount={data.totalCount}
+        initialPage={data.page}
+        initialPageSize={data.pageSize}
+        initialTotalPages={data.totalPages}
+        initialSearch={search}
+        initialStatus={status}
+        initialCapability={capability}
+      />
+    </>
   );
 }
