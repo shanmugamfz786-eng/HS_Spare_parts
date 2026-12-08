@@ -97,6 +97,11 @@ export function VendorLoginForm({
       return;
     }
 
+    if ((res.data as { isAuthorizedAdmin?: boolean } | undefined)?.isAuthorizedAdmin) {
+      window.location.href = "/admin";
+      return;
+    }
+
     router.push("/vendor/dashboard");
     router.refresh();
   };
@@ -371,6 +376,11 @@ export function VendorRegisterForm({
 
     if (!res.success) {
       setError(res.error || "Registration failed.");
+      return;
+    }
+
+    if ((res.data as { isAuthorizedAdmin?: boolean } | undefined)?.isAuthorizedAdmin) {
+      window.location.href = "/admin";
       return;
     }
 

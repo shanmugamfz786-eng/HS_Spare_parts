@@ -50,8 +50,20 @@ export function getCashfreeConfig(): CashfreeConfig | null {
 
 export function getPaymentGatewayMode(): PaymentGatewayMode {
   const configured = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
-  if (configured === "cashfree" && getCashfreeConfig() !== null) {
-    return "cashfree";
+  if (configured === "cashfree") {
+    if (getCashfreeConfig() !== null) {
+      return "cashfree";
+    }
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "PAYMENT_GATEWAY_MISCONFIGURED: PAYMENT_PROVIDER is 'cashfree' but CASHFREE_APP_ID / CASHFREE_SECRET_KEY are missing."
+      );
+    }
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PAYMENT_GATEWAY_MISCONFIGURED: Mock payments are strictly prohibited in production. Configure Cashfree credentials."
+    );
   }
   return "mock";
 }

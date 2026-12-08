@@ -226,8 +226,28 @@ export async function getAdminProducts(
           .orderBy(desc(products.createdAt))
           .limit(100);
 
-        if (rows.length > 0 || !isExplicitDevOrTest()) {
-          const productIds = rows.map((r) => r.id);
+        let filteredRows = rows;
+        if (rows.length > 0) {
+          try {
+            const vpReg = await db.execute(
+              sql`SELECT to_regclass('public.vendor_products') AS reg`
+            );
+            if (vpReg.rows[0]?.reg) {
+              const vpRows = await db.execute(
+                sql`SELECT DISTINCT product_id FROM vendor_products`
+              );
+              const vendorProductIds = new Set(
+                vpRows.rows.map((r) => String((r as { product_id?: string }).product_id || ""))
+              );
+              filteredRows = rows.filter((r) => !vendorProductIds.has(r.id));
+            }
+          } catch {
+            // Non-fatal
+          }
+        }
+
+        if (filteredRows.length > 0 || !isExplicitDevOrTest()) {
+          const productIds = filteredRows.map((r) => r.id);
           const stockMap = new Map<string, number>();
           if (productIds.length > 0) {
             try {

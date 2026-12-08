@@ -33,7 +33,7 @@ export function getDb() {
       connectionString: databaseUrl,
       max: 10,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: process.env.NODE_ENV === "development" ? 1500 : 5000,
       ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
     dbInstance = drizzle(pool, { schema });
@@ -62,7 +62,7 @@ export async function checkDatabaseHealth(): Promise<{
     const useSsl = !isLocalConnection(databaseUrl) || databaseUrl.includes("sslmode=require");
     const testPool = new Pool({
       connectionString: databaseUrl,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: process.env.NODE_ENV === "development" ? 1500 : 5000,
       ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
     const client = await testPool.connect();

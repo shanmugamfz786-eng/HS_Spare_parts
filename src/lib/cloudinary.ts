@@ -16,19 +16,21 @@ async function assertCatalogueOrVendorUploadAccess(
   try {
     return await assertAdminCatalogueAccess(permission, userOverride);
   } catch (adminErr) {
+    if (userOverride === null) {
+      throw adminErr;
+    }
     const candidate = userOverride ?? (await getCurrentUser());
     if (candidate) {
       const db = getDb();
-      if (!db) {
-        return candidate;
-      }
-      const [vu] = await db
-        .select({ id: vendorUsers.id })
-        .from(vendorUsers)
-        .where(eq(vendorUsers.userId, candidate.id))
-        .limit(1);
-      if (vu) {
-        return candidate;
+      if (db) {
+        const [vu] = await db
+          .select({ id: vendorUsers.id })
+          .from(vendorUsers)
+          .where(eq(vendorUsers.userId, candidate.id))
+          .limit(1);
+        if (vu) {
+          return candidate;
+        }
       }
     }
     throw adminErr;
@@ -537,7 +539,37 @@ export async function getCloudinaryUploadParams(options?: {
       });
     } catch (insertErr) {
       const msg = insertErr instanceof Error ? insertErr.message : String(insertErr);
-      if (msg.includes("does not exist") || (insertErr as { code?: string })?.code === "42P01") {
+      if (
+        process.env.NODE_ENV === "development" &&
+        (msg.includes("ENOTFOUND") || msg.includes("ECONNREFUSED") || msg.includes("ETIMEDOUT"))
+      ) {
+        setInMemoryUploadSession(sessionId, {
+          id: sessionId,
+          cloudName: safeCloudName,
+          canonicalPublicId: fullPublicId,
+          resourceType: "image",
+          deliveryType: "upload",
+          folder: targetFolder,
+          createdByActorId: user.id,
+          status: "authorization_created",
+          createdAt: new Date(),
+          expiresAt,
+          lastUpdatedAt: new Date(),
+          uploadVerifiedAt: null,
+          cloudinaryVersion: null,
+          uploadedBytes: null,
+          uploadProof: null,
+          committedAt: null,
+          committedEntityType: null,
+          committedEntityId: null,
+          cleanupIntentAt: null,
+          deletedAt: null,
+          leaseVersion: 0,
+          lockedAt: null,
+          leaseExpiresAt: null,
+          lockedByWorker: null,
+        });
+      } else if (msg.includes("does not exist") || (insertErr as { code?: string })?.code === "42P01") {
         await (db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(sql`
           CREATE TABLE IF NOT EXISTS "media_upload_sessions" (
             "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -958,10 +990,27 @@ export async function confirmUploadProof(
       if (err instanceof SessionVerificationError) {
         return { success: false, error: err.message };
       }
-      return {
-        success: false,
-        error: `DATABASE_ERROR: Transaction failed: ${err instanceof Error ? err.message : String(err)}`,
-      };
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        process.env.NODE_ENV === "development" &&
+        (msg.includes("ENOTFOUND") || msg.includes("ECONNREFUSED") || msg.includes("ETIMEDOUT"))
+      ) {
+        const memSession = getInMemoryUploadSessionById(input.sessionId);
+        if (memSession) {
+          verifiedSessionRecord = {
+            id: memSession.id,
+            canonicalPublicId: memSession.canonicalPublicId,
+            resourceType: memSession.resourceType,
+            folder: memSession.folder,
+          };
+        }
+      }
+      if (!verifiedSessionRecord) {
+        return {
+          success: false,
+          error: `DATABASE_ERROR: Transaction failed: ${msg}`,
+        };
+      }
     }
 
     if (!verifiedSessionRecord) {
@@ -1322,7 +1371,7 @@ export async function verifyAndCommitMediaUploadSessions(
 
       if (session.createdByActorId !== actorId) {
         throw new Error(
-          `SECURITY_ERROR: UNAUTHORIZED_ACTOR: Session actor '${session.createdByActorId}' does not match active administrator '${actorId}'.`
+          `SECURITY_ERROR: UNAUTHORIZED_ACTOR: Session actor '${session?.createdByActorId}' does not match active administrator '${actorId}'.`
         );
       }
 
@@ -1425,7 +1474,7 @@ export async function verifyAndCommitMediaUploadSessions(
 
       if (session.createdByActorId !== actorId) {
         throw new Error(
-          `SECURITY_ERROR: UNAUTHORIZED_ACTOR: Session actor '${session.createdByActorId}' does not match active administrator '${actorId}'.`
+          `SECURITY_ERROR: UNAUTHORIZED_ACTOR: Session actor '${session?.createdByActorId}' does not match active administrator '${actorId}'.`
         );
       }
 

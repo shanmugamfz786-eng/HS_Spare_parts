@@ -2,7 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentVendorSession } from "@/features/vendors/portal-service";
 import { listVendorCategoriesForForm } from "@/features/vendors/product-service";
-import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
+import { getAdminBrands } from "@/features/admin/service";
 import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
@@ -41,16 +41,20 @@ export default async function VendorNewProductPage() {
     );
   }
 
-  const [categories, storefrontBrands] = await Promise.all([
+  const [categories, adminBrands] = await Promise.all([
     listVendorCategoriesForForm(),
-    getStorefrontBrands(),
+    getAdminBrands(null, { allowPublic: true }),
   ]);
+
+  const activeBrands = adminBrands
+    .filter((b) => b.status === "active")
+    .map((b) => ({ name: b.name, slug: b.slug }));
 
   return (
     <VendorPortalShell context={session.context} userEmail={session.userEmail}>
       <AdminNewProductForm
         categories={categories}
-        brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+        brands={activeBrands}
         mode="vendor"
       />
     </VendorPortalShell>

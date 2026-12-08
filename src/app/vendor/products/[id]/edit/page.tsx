@@ -5,7 +5,7 @@ import {
   getVendorProductDetailForEdit,
   listVendorCategoriesForForm,
 } from "@/features/vendors/product-service";
-import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
+import { getAdminBrands } from "@/features/admin/service";
 import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
@@ -53,22 +53,26 @@ export default async function VendorEditProductPage({
     );
   }
 
-  const [product, categories, storefrontBrands] = await Promise.all([
+  const [product, categories, adminBrands] = await Promise.all([
     getVendorProductDetailForEdit(id, session.context.userId),
     listVendorCategoriesForForm(),
-    getStorefrontBrands(),
+    getAdminBrands(null, { allowPublic: true }),
   ]);
 
   if (!product) {
     notFound();
   }
 
+  const activeBrands = adminBrands
+    .filter((b) => b.status === "active")
+    .map((b) => ({ name: b.name, slug: b.slug }));
+
   return (
     <VendorPortalShell context={session.context} userEmail={session.userEmail}>
       <AdminEditProductForm
         initialProduct={product}
         categories={categories}
-        brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+        brands={activeBrands}
         mode="vendor"
       />
     </VendorPortalShell>

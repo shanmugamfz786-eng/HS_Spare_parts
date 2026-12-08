@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
 import { checkSharedRateLimit, resetSharedRateLimit } from "@/lib/auth/rate-limit";
 import { setSessionCookie } from "@/lib/auth/session";
-import { getCurrentUser, signOutUser } from "@/features/auth/service";
+import { getCurrentUser, signOutUser, authenticateCustomer } from "@/features/auth/service";
+import { ROLES, hasRole } from "@/lib/auth/rbac";
 import {
   authenticateVendorUser,
   getCurrentVendorSession,
@@ -57,6 +58,16 @@ export async function vendorLoginAction(
     await resetSharedRateLimit(db, rateLimitKey);
     return { success: true, data: { vendorId: res.vendorId } };
   } catch (err: unknown) {
+    try {
+      const adminRes = await authenticateCustomer(parsed.data.email, parsed.data.password);
+      if (hasRole(adminRes.user.roles, [ROLES.ADMINISTRATOR, ROLES.SUPER_ADMINISTRATOR])) {
+        await setSessionCookie(adminRes.sessionToken);
+        await resetSharedRateLimit(db, rateLimitKey);
+        return { success: true, data: { vendorId: "", isAuthorizedAdmin: true } as { vendorId: string; isAuthorizedAdmin?: boolean } };
+      }
+    } catch {
+      // Fall through to original vendor error
+    }
     return {
       success: false,
       error: err instanceof Error ? err.message : "Authentication failed.",

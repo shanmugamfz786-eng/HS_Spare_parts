@@ -1133,9 +1133,6 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
         return result;
       } catch (err: unknown) {
         if (err instanceof FulfillmentError) throw err;
-        if (process.env.NODE_ENV === "development") {
-          return filterDemoOrderList(options?.status);
-        }
         throw new DatabaseQueryError("Failed to query orders from database.");
       }
     }

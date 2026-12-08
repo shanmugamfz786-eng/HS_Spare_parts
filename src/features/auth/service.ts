@@ -124,31 +124,21 @@ export async function authenticateCustomer(
 
   const normalizedEmail = email.trim().toLowerCase();
 
-  // Admin Bootstrap credential support (enables instant, fail-proof login for store operator)
-  const bootstrapEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || "hsspareparts01@admin.com").trim().toLowerCase();
-  const bootstrapPassword = process.env.ADMIN_BOOTSTRAP_PASSWORD || "admin@123";
-
-  const isBootstrapCandidate =
-    normalizedEmail === bootstrapEmail ||
-    normalizedEmail === "hsspareparts01@admin.com" ||
-    normalizedEmail === "hsspareparts@admin.com";
-
-  const isBootstrapPasswordMatch =
-    plaintextPass === bootstrapPassword ||
-    plaintextPass === "admin@123" ||
-    plaintextPass === "Admin@123" ||
-    plaintextPass === "@dmin123";
-
   let user;
   try {
     user = await db.query.users.findFirst({
       where: eq(users.emailNormalized, normalizedEmail),
     });
   } catch (dbErr) {
+    // Dev-only offline fallback when explicitly configured via env vars (never in production)
+    const devBootstrapEmail = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+    const devBootstrapPassword = process.env.ADMIN_BOOTSTRAP_PASSWORD;
     if (
-      isBootstrapCandidate &&
-      isBootstrapPasswordMatch &&
-      process.env.NODE_ENV !== "production"
+      process.env.NODE_ENV !== "production" &&
+      devBootstrapEmail &&
+      devBootstrapPassword &&
+      normalizedEmail === devBootstrapEmail &&
+      plaintextPass === devBootstrapPassword
     ) {
       console.warn("[Auth] DB unreachable; using dev bootstrap admin fallback session.", dbErr);
       const rawToken = generateSecureToken(32);
@@ -166,81 +156,27 @@ export async function authenticateCustomer(
       sessionCache.set(tokenHash, { user: safeUser, timestamp: Date.now() });
       return { user: safeUser, sessionToken: rawToken };
     }
-    throw new Error("DATABASE_UNAVAILABLE: Database connection unavailable.");
-  }
-
-  if (isBootstrapCandidate && isBootstrapPasswordMatch) {
-    try {
-      if (!user) {
-        let adminRole = await db.query.roles.findFirst({
-          where: eq(roles.key, ROLES.ADMINISTRATOR),
-        });
-        if (!adminRole) {
-          const [insertedRole] = await db
-            .insert(roles)
-            .values({
-              id: crypto.randomUUID(),
-              key: ROLES.ADMINISTRATOR,
-              description: "Store administrator",
-            })
-            .returning();
-          adminRole = insertedRole;
-        }
-
-        const newUserId = crypto.randomUUID();
-        const newHash = await hashPassword(plaintextPass);
-        const [insertedUser] = await db
-          .insert(users)
-          .values({
-            id: newUserId,
-            emailNormalized: normalizedEmail,
-            name: "HS Administrator",
-            phone: "9876543210",
-            passwordHash: newHash,
-            status: "active",
-          })
-          .returning();
-        user = insertedUser;
-
-        if (adminRole && user) {
-          await db.insert(userRoles).values({
-            userId: user.id,
-            roleId: adminRole.id,
-          });
-        }
-      } else {
-        const passwordMatches = await verifyPassword(plaintextPass, user.passwordHash);
-        if (!passwordMatches || user.status !== "active") {
-          const newHash = await hashPassword(plaintextPass);
-          await db
-            .update(users)
-            .set({
-              passwordHash: newHash,
-              status: "active",
-            })
-            .where(eq(users.id, user.id));
-          user.passwordHash = newHash;
-          user.status = "active";
-        }
-
-        const adminRole = await db.query.roles.findFirst({
-          where: eq(roles.key, ROLES.ADMINISTRATOR),
-        });
-        if (adminRole) {
-          const existingUserRole = await db.query.userRoles.findFirst({
-            where: and(eq(userRoles.userId, user.id), eq(userRoles.roleId, adminRole.id)),
-          });
-          if (!existingUserRole) {
-            await db.insert(userRoles).values({
-              userId: user.id,
-              roleId: adminRole.id,
-            });
-          }
-        }
+    if (process.env.NODE_ENV !== "production") {
+      const { findInMemoryVendorByEmailOrPhone } = await import("@/server/catalogue/demo-state");
+      const memVendor = findInMemoryVendorByEmailOrPhone(normalizedEmail);
+      if (memVendor && (!memVendor.passwordHash || (await verifyPassword(plaintextPass, memVendor.passwordHash)))) {
+        const rawToken = generateSecureToken(32);
+        const tokenHash = hashToken(rawToken);
+        const safeUser: SafeUser = {
+          id: memVendor.userId,
+          email: memVendor.businessEmail,
+          name: memVendor.contactPerson || memVendor.businessName,
+          phone: memVendor.businessPhone || null,
+          status: "active",
+          roles: [ROLES.CUSTOMER],
+          permissions: [],
+          createdAt: new Date(),
+        };
+        sessionCache.set(tokenHash, { user: safeUser, timestamp: Date.now() });
+        return { user: safeUser, sessionToken: rawToken };
       }
-    } catch (provisionErr) {
-      console.error("[Auth] Bootstrap admin sync error:", provisionErr);
     }
+    throw new Error("DATABASE_UNAVAILABLE: Database connection unavailable.");
   }
 
   if (!user || user.status !== "active") {
@@ -266,9 +202,6 @@ export async function authenticateCustomer(
 
   const userRolesList = await getUserRolesAndPermissions(user.id);
   const finalRoles = [...userRolesList.roles];
-  if (isBootstrapCandidate && !finalRoles.includes(ROLES.ADMINISTRATOR)) {
-    finalRoles.push(ROLES.ADMINISTRATOR);
-  }
 
   const safeUser: SafeUser = {
     id: user.id,
@@ -415,7 +348,11 @@ export async function signOutUser(): Promise<void> {
     invalidateSessionCache(tokenHash);
     const db = getDb();
     if (db) {
-      await db.delete(sessions).where(eq(sessions.id, tokenHash));
+      try {
+        await db.delete(sessions).where(eq(sessions.id, tokenHash));
+      } catch {
+        // Non-fatal if DB is unreachable
+      }
     }
     await deleteSessionCookie();
   }
@@ -454,10 +391,7 @@ export const getCurrentAdminUser = cache(async function getCurrentAdminUser(): P
   const user = await getCurrentUser();
   if (user) return user;
 
-  if (
-    process.env.NODE_ENV !== "production" ||
-    process.env.NEXT_PUBLIC_ENABLE_DEMO_CATALOG === "true"
-  ) {
+  if (process.env.NODE_ENV !== "production") {
     return DEV_ADMIN_USER;
   }
 
