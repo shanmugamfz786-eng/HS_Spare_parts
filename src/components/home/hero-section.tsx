@@ -5,7 +5,7 @@ import { ArrowRight, Layers } from "lucide-react";
 
 export function HeroSection() {
   return (
-    <section className="relative bg-[#090D18] overflow-hidden pt-10 pb-16 sm:pt-14 sm:pb-20 lg:pt-16 lg:pb-24 border-b border-gray-800 text-white">
+    <section className="relative bg-[#090D18] overflow-hidden pt-7 pb-10 sm:pt-14 sm:pb-20 lg:pt-16 lg:pb-24 border-b border-gray-800 text-white">
       {/* Automotive Ambient Lighting & Radial Glow */}
       <div className="absolute top-1/4 right-1/4 w-[600px] h-[450px] bg-gradient-to-br from-ember/20 via-ember/5 to-transparent blur-[120px] pointer-events-none -z-10" />
       <div className="absolute -bottom-10 left-1/3 w-[500px] h-[350px] bg-gradient-to-tr from-amber-500/10 via-transparent to-transparent blur-[100px] pointer-events-none -z-10" />
@@ -20,7 +20,7 @@ export function HeroSection() {
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-center min-h-[380px] sm:min-h-[420px] lg:min-h-[440px]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center lg:min-h-[440px]">
           {/* Left Column: ~45% (5 cols on lg) */}
           <div className="lg:col-span-5 text-center lg:text-left z-20 flex flex-col justify-center">
             {/* Eyebrow Label */}
@@ -29,7 +29,7 @@ export function HeroSection() {
             </div>
 
             {/* Headline */}
-            <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black tracking-tight text-white mb-4 leading-[1.08]">
+            <h1 className="text-3xl sm:text-5xl lg:text-7xl font-black tracking-tight text-white mb-3 sm:mb-4 leading-[1.1]">
               Find the Right Part. <br />
               <span className="text-ember italic">
                 New or Pre-Owned.
@@ -37,25 +37,25 @@ export function HeroSection() {
             </h1>
 
             {/* Supporting Text */}
-            <p className="text-sm sm:text-base lg:text-lg text-gray-300 max-w-lg mx-auto lg:mx-0 leading-relaxed mb-8 font-normal">
+            <p className="text-xs sm:text-base lg:text-lg text-gray-300 max-w-lg mx-auto lg:mx-0 leading-relaxed mb-6 sm:mb-8 font-normal">
               Explore automotive spare parts for your vehicle, with new and pre-owned options in one place.
             </p>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3.5 sm:gap-4">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-4">
               <Link
                 href="/search"
-                className="btn-primary px-8 py-3.5 text-sm font-bold flex items-center justify-center gap-2 rounded-xl shadow-lg shadow-ember/30 hover:shadow-ember/50 hover:bg-ember-deep transition-all"
+                className="btn-primary px-4 py-3 sm:px-8 sm:py-3.5 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl shadow-lg shadow-ember/30 hover:shadow-ember/50 hover:bg-ember-deep transition-all"
               >
                 <span>Shop Parts</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </Link>
               <Link
                 href="/categories"
-                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 text-sm font-bold rounded-xl bg-white/5 hover:bg-white/10 text-white border border-gray-700/80 hover:border-gray-500 transition-all shadow-sm"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-4 py-3 sm:px-7 sm:py-3.5 text-xs sm:text-sm font-bold rounded-xl bg-white/5 hover:bg-white/10 text-white border border-gray-700/80 hover:border-gray-500 transition-all shadow-sm"
               >
-                <Layers className="w-4 h-4 text-ember" />
-                <span>Explore Categories</span>
+                <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-ember" />
+                <span>Categories</span>
               </Link>
             </div>
           </div>

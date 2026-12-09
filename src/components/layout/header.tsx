@@ -72,28 +72,28 @@ export function Header() {
   return (
     <header className="w-full bg-ink-raised border-b border-gray-800 sticky top-0 z-40">
       {/* Main Brand & Search Header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
-        <div className="flex items-center justify-between gap-4 sm:gap-8">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-3.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-8">
           {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="p-2 rounded-brand text-gray-300 hover:text-paper hover:bg-gray-800 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember"
+            className="p-1.5 sm:p-2 rounded-brand text-gray-300 hover:text-paper hover:bg-gray-800 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember shrink-0"
             aria-label="Open navigation menu"
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
 
           {/* Brand Identity */}
-          <Link href="/" className="flex items-center space-x-3 group flex-shrink-0">
-            <div className="w-10 h-10 rounded-brand bg-gradient-to-br from-ember to-ember-deep flex items-center justify-center font-black text-xl text-paper tracking-wider shadow-md group-hover:scale-105 transition-transform">
+          <Link href="/" className="flex items-center space-x-2 sm:space-x-3 group min-w-0 flex-shrink">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-brand bg-gradient-to-br from-ember to-ember-deep flex items-center justify-center font-black text-base sm:text-xl text-paper tracking-wider shadow-md group-hover:scale-105 transition-transform shrink-0">
               HS
             </div>
-            <div>
-              <span className="font-extrabold text-lg sm:text-xl tracking-tight text-paper block group-hover:text-gray-100 transition-colors">
+            <div className="min-w-0">
+              <span className="font-extrabold text-sm sm:text-xl tracking-tight text-paper block truncate group-hover:text-gray-100 transition-colors">
                 {STORE_CONTACT_CONFIG.companyName.toUpperCase()}
               </span>
-              <span className="text-[11px] text-ember font-semibold uppercase tracking-widest block">
+              <span className="text-[9px] sm:text-[11px] text-ember font-semibold uppercase tracking-wider sm:tracking-widest block truncate">
                 {STORE_CONTACT_CONFIG.tagline}
               </span>
             </div>
@@ -121,7 +121,7 @@ export function Header() {
           </div>
 
           {/* Customer Action Links & Cart */}
-          <div className="flex items-center space-x-1 sm:space-x-3">
+          <div className="flex items-center space-x-0.5 sm:space-x-3 shrink-0">
             {/* Track Order - Desktop shortcut */}
             <Link
               href="/track-order"

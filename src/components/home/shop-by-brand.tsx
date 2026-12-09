@@ -26,10 +26,10 @@ export function ShopByBrand({ brands: customBrands = [] }: ShopByBrandProps = {}
   }
 
   return (
-    <section className="py-14 sm:py-20 bg-white border-b border-gray-200/80">
+    <section className="py-8 sm:py-16 bg-white border-b border-gray-200/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Heading */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-6 sm:mb-10 gap-3 sm:gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ember mb-2">
               <Car className="w-4 h-4 text-ember" />

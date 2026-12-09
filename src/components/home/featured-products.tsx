@@ -86,7 +86,7 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
   const usedProducts = mergedProducts.filter((p) => p.condition === "used").slice(0, 4);
 
   return (
-    <section id="catalogue-sections" className="py-14 sm:py-20 bg-white text-gray-900 border-t border-b border-gray-200 space-y-16">
+    <section id="catalogue-sections" className="py-8 sm:py-16 bg-white text-gray-900 border-t border-b border-gray-200 space-y-10 sm:space-y-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Interactive Preview Feedback Banner */}
         {interactiveToast && (
@@ -129,7 +129,7 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {newProducts.map((product) => {
               const isWishlisted = previewWishlist.has(product.id);
               const discountPercentage =
@@ -280,7 +280,7 @@ export function FeaturedProducts({ initialProducts = [] }: { initialProducts?: P
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {usedProducts.map((product) => {
               const isWishlisted = previewWishlist.has(product.id);
               const discountPercentage =

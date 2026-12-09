@@ -22,7 +22,7 @@ export default async function HomePage() {
     }));
 
   return (
-    <div className="w-full flex flex-col bg-white">
+    <div className="w-full flex flex-col bg-white overflow-x-hidden">
       {/* 1. Full-Width Dark Hero Banner with Red Car */}
       <HeroSection />
 
