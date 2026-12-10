@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   X,
@@ -89,19 +90,13 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
       <div className="fixed inset-y-0 left-0 max-w-xs w-full bg-ink border-r border-gray-800 shadow-2xl flex flex-col z-50 animate-in slide-in-from-left duration-250">
         {/* Drawer Header */}
         <div className="p-4 border-b border-gray-800 flex items-center justify-between bg-ink-raised">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 rounded-brand bg-ember flex items-center justify-center font-black text-sm text-paper">
-              HS
-            </div>
-            <div>
-              <span className="font-extrabold text-sm tracking-tight text-paper block">
-                HS SPARE PARTS
-              </span>
-              <span className="text-[10px] text-ember font-medium uppercase tracking-wider block">
-                Right Part. Right Price.
-              </span>
-            </div>
-          </div>
+          <Image
+            src="/images/hs-logo.png"
+            alt="HS Spare Parts"
+            width={140}
+            height={50}
+            className="h-9 w-auto object-contain"
+          />
           <button
             type="button"
             onClick={onClose}

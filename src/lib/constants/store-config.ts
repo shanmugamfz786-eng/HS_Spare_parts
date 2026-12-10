@@ -36,30 +36,31 @@ export interface StorePolicyConfig {
 }
 
 export const STORE_CONTACT_CONFIG: StoreContactConfig = {
-  companyName: "HS Spare Parts",
-  tagline: "Right Part. Right Price.",
-  legalEntityName: "HS Spare Parts (Provisional Business Entity)",
-  isProvisional: true,
-  phoneDisplay: "+91 (Store Phone Pending Confirmation)",
-  phoneRaw: "910000000000",
-  isWhatsAppEnabled: false,
-  whatsappDisplay: "WhatsApp Support (Inactive — Pending Configuration)",
-  whatsappNumber: null,
-  supportEmail: "support@example.com (Configurable)",
+  companyName: "HS SPARE PARTS",
+  tagline: "Drive Better • Go Further",
+  legalEntityName: "HS SPARE PARTS",
+  isProvisional: false,
+  phoneDisplay: "9384333596",
+  phoneRaw: "919384333596",
+  isWhatsAppEnabled: true,
+  whatsappDisplay: "WhatsApp Support: 9384333596",
+  whatsappNumber: "919384333596",
+  supportEmail: "hsspareparts01@gmail.com",
   addressLines: [
-    "Industrial Distribution Facility (Address to be confirmed by owner)",
-    "New Delhi, India",
+    "18/34E, N.No: 122, MGR Nagar, SIDCO (A)",
+    "Sundarapuram, Coimbatore, Tamil Nadu – 641021, India.",
   ],
-  operatingHours: "Mon – Sat: 9:30 AM – 7:00 PM IST (Provisional)",
-  socialLinks: {},
+  operatingHours: "Mon – Sat: 9:30 AM – 7:00 PM IST",
+  socialLinks: {
+    whatsapp: "https://wa.me/919384333596",
+  },
 };
 
 export const STORE_POLICY_CONFIG: StorePolicyConfig = {
-  returnWindowDays: 10,
-  returnPolicyNote: "Provisional 10-day return policy (Subject to business owner approval)",
-  shippingClaim: "Pan-India delivery network (Courier partners to be configured)",
-  warrantyClaim: "Standard OEM/OES warranty terms as per manufacturer policy",
-  taxPolicy: "Prices inclusive of applicable GST (Pending tax configuration)",
-  claimsDisclaimer:
-    "Notice: Product compatibility hints, service claims, and contact details are shown as UI layout placeholders pending final business verification.",
+  returnWindowDays: 2,
+  returnPolicyNote: "48-hour inspection reporting window for damaged or incorrect items",
+  shippingClaim: "Pan-India delivery network",
+  warrantyClaim: "Used & pre-owned spare parts sold as disclosed; no additional warranty unless stated",
+  taxPolicy: "Prices inclusive of applicable GST",
+  claimsDisclaimer: "",
 };

@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   PhoneCall,
@@ -77,19 +78,13 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8">
           {/* Company & Brand Column */}
           <div className="lg:col-span-2 space-y-4">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-brand bg-ember flex items-center justify-center font-black text-xl text-paper">
-                HS
-              </div>
-              <div>
-                <span className="font-extrabold text-xl tracking-tight text-paper block">
-                  {STORE_CONTACT_CONFIG.companyName.toUpperCase()}
-                </span>
-                <span className="text-xs text-ember font-medium uppercase tracking-widest block">
-                  {STORE_CONTACT_CONFIG.tagline}
-                </span>
-              </div>
-            </div>
+            <Image
+              src="/images/hs-logo.png"
+              alt="HS Spare Parts — Drive Better, Go Further"
+              width={175}
+              height={64}
+              className="h-12 w-auto object-contain"
+            />
 
             <p className="text-xs text-gray-400 leading-relaxed max-w-sm">
               Digital storefront foundation for precision automotive replacement components in India. Cataloguing mechanical, electrical, cooling, and body replacement parts.
@@ -151,17 +146,22 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/pages/shipping-policy" className="text-gray-400 hover:text-ember transition-colors">
-                  Shipping Policy (Provisional)
+                  Shipping Policy
                 </Link>
               </li>
               <li>
                 <Link href="/pages/return-refund-policy" className="text-gray-400 hover:text-ember transition-colors">
-                  Returns & Refunds (Provisional)
+                  Return &amp; Refund Policy
                 </Link>
               </li>
               <li>
-                <Link href="/pages/fitment-guarantee" className="text-gray-400 hover:text-ember transition-colors">
-                  Fitment Assistance Notes
+                <Link href="/pages/cancellation-policy" className="text-gray-400 hover:text-ember transition-colors">
+                  Cancellation Policy
+                </Link>
+              </li>
+              <li>
+                <Link href="/pages/grievance-redressal" className="text-gray-400 hover:text-ember transition-colors">
+                  Grievance Redressal
                 </Link>
               </li>
               <li>
@@ -207,15 +207,19 @@ export function Footer() {
 
           <div className="flex items-center gap-4 text-xs">
             <Link href="/pages/terms" className="hover:text-ember transition-colors">
-              Terms of Service
+              Terms &amp; Conditions
             </Link>
             <span>•</span>
             <Link href="/pages/privacy-policy" className="hover:text-ember transition-colors">
               Privacy Policy
             </Link>
             <span>•</span>
-            <Link href="/pages/disclaimer" className="hover:text-ember transition-colors">
-              OES Disclaimer
+            <Link href="/pages/return-refund-policy" className="hover:text-ember transition-colors">
+              Return &amp; Refund Policy
+            </Link>
+            <span>•</span>
+            <Link href="/pages/cancellation-policy" className="hover:text-ember transition-colors">
+              Cancellation Policy
             </Link>
           </div>
 

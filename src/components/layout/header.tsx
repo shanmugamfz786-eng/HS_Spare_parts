@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { getCartAction } from "@/features/cart/actions";
 import { getCustomerProfileAction } from "@/features/account/actions";
@@ -85,18 +86,15 @@ export function Header() {
           </button>
 
           {/* Brand Identity */}
-          <Link href="/" className="flex items-center space-x-2 sm:space-x-3 group min-w-0 flex-shrink">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-brand bg-gradient-to-br from-ember to-ember-deep flex items-center justify-center font-black text-base sm:text-xl text-paper tracking-wider shadow-md group-hover:scale-105 transition-transform shrink-0">
-              HS
-            </div>
-            <div className="min-w-0">
-              <span className="font-extrabold text-sm sm:text-xl tracking-tight text-paper block truncate group-hover:text-gray-100 transition-colors">
-                {STORE_CONTACT_CONFIG.companyName.toUpperCase()}
-              </span>
-              <span className="text-[9px] sm:text-[11px] text-ember font-semibold uppercase tracking-wider sm:tracking-widest block truncate">
-                {STORE_CONTACT_CONFIG.tagline}
-              </span>
-            </div>
+          <Link href="/" className="flex items-center group min-w-0 flex-shrink">
+            <Image
+              src="/images/hs-logo.png"
+              alt="HS Spare Parts — Drive Better, Go Further"
+              width={165}
+              height={60}
+              priority
+              className="h-9 sm:h-11 w-auto object-contain group-hover:scale-[1.02] transition-transform"
+            />
           </Link>
 
           {/* Search Bar UI */}
