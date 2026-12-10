@@ -3,6 +3,9 @@ import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, hasRole, hasPermission, PERMISSIONS } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { AdminProfileClient } from "@/components/admin/admin-profile-client";
+import { getFooterBusinessInfo } from "@/features/admin/service";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Admin Profile & Security — HS Spare Parts Admin",
@@ -26,6 +29,8 @@ export default async function AdminProfilePage() {
     return <AdminAccessDenied />;
   }
 
+  const footerInfo = await getFooterBusinessInfo();
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2">
@@ -47,6 +52,7 @@ export default async function AdminProfilePage() {
           roles: currentUser.roles,
           createdAt: currentUser.createdAt,
         }}
+        initialFooterInfo={footerInfo}
       />
     </div>
   );

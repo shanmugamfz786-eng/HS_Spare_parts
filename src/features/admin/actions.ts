@@ -15,6 +15,8 @@ import {
 } from "./schemas";
 import {
   createAdminProduct,
+  updateFooterBusinessInfo,
+  type FooterBusinessInfoDTO,
   updateAdminProduct,
   publishAdminProduct,
   deleteAdminProduct,
@@ -802,6 +804,22 @@ export async function adminChangePasswordAction(input: {
     return {
       success: false,
       error: message,
+    };
+  }
+}
+
+export async function updateFooterBusinessInfoAction(
+  input: FooterBusinessInfoDTO
+): Promise<{ success: boolean; data?: FooterBusinessInfoDTO; error?: string }> {
+  try {
+    const updated = await updateFooterBusinessInfo(input);
+    revalidatePath("/", "layout");
+    revalidatePath("/admin/profile");
+    return { success: true, data: updated };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update contact & business info.",
     };
   }
 }

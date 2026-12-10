@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
-import { Lock, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle, Shield } from "lucide-react";
-import { adminChangePasswordAction } from "@/features/admin/actions";
+import { Lock, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle, Shield, MapPin } from "lucide-react";
+import {
+  adminChangePasswordAction,
+  updateFooterBusinessInfoAction,
+} from "@/features/admin/actions";
+import type { FooterBusinessInfoDTO } from "@/features/admin/service";
 
 interface AdminProfileClientProps {
   user: {
@@ -14,9 +18,10 @@ interface AdminProfileClientProps {
     roles: string[];
     createdAt: Date;
   };
+  initialFooterInfo: FooterBusinessInfoDTO;
 }
 
-export function AdminProfileClient({ user }: AdminProfileClientProps) {
+export function AdminProfileClient({ user, initialFooterInfo }: AdminProfileClientProps) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -27,6 +32,35 @@ export function AdminProfileClient({ user }: AdminProfileClientProps) {
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Footer Contact & Business Info state
+  const [addressLine1, setAddressLine1] = useState(initialFooterInfo.addressLines[0] || "");
+  const [addressLine2, setAddressLine2] = useState(initialFooterInfo.addressLines.slice(1).join(", ") || "");
+  const [footerPhone, setFooterPhone] = useState(initialFooterInfo.phoneDisplay);
+  const [footerEmail, setFooterEmail] = useState(initialFooterInfo.supportEmail);
+  const [footerHours, setFooterHours] = useState(initialFooterInfo.operatingHours);
+  const [isFooterPending, setIsFooterPending] = useState(false);
+  const [footerError, setFooterError] = useState<string | null>(null);
+  const [footerSuccess, setFooterSuccess] = useState<string | null>(null);
+
+  const handleSaveFooterInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFooterError(null);
+    setFooterSuccess(null);
+    setIsFooterPending(true);
+    const res = await updateFooterBusinessInfoAction({
+      addressLines: [addressLine1, addressLine2].map((s) => s.trim()).filter(Boolean),
+      phoneDisplay: footerPhone,
+      supportEmail: footerEmail,
+      operatingHours: footerHours,
+    });
+    setIsFooterPending(false);
+    if (!res.success) {
+      setFooterError(res.error || "Failed to update Contact & Business Info.");
+      return;
+    }
+    setFooterSuccess("Footer Contact & Business Info updated successfully!");
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,6 +262,108 @@ export function AdminProfileClient({ user }: AdminProfileClientProps) {
                   <span>Update Password</span>
                 </>
               )}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Footer Contact & Business Info Editor */}
+      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+        <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
+          <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center text-ember shrink-0">
+            <MapPin className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-gray-900">Footer Contact &amp; Business Info</h2>
+            <p className="text-xs text-gray-500">
+              Update the store address, phone number, email, and hours shown in the website footer.
+            </p>
+          </div>
+        </div>
+
+        {footerError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{footerError}</span>
+          </div>
+        )}
+        {footerSuccess && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{footerSuccess}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSaveFooterInfo} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Address Line 1 <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={addressLine1}
+                onChange={(e) => setAddressLine1(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Address Line 2 (City, State, PIN)
+              </label>
+              <input
+                type="text"
+                value={addressLine2}
+                onChange={(e) => setAddressLine2(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Contact Phone <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={footerPhone}
+                onChange={(e) => setFooterPhone(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Support Email <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="email"
+                required
+                value={footerEmail}
+                onChange={(e) => setFooterEmail(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Operating Hours
+              </label>
+              <input
+                type="text"
+                value={footerHours}
+                onChange={(e) => setFooterHours(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="submit"
+              disabled={isFooterPending}
+              className="btn-primary px-5 py-2.5 text-xs font-bold rounded-xl inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+            >
+              {isFooterPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Save Contact Info</span>
             </button>
           </div>
         </form>

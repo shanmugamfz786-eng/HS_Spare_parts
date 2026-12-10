@@ -447,15 +447,15 @@ export async function getProductDetailWithActor(
         images:
           memoryProd.images && memoryProd.images.length > 0
             ? memoryProd.images.map((img, idx) => ({
-                id: `img-${memoryProd.id}-${idx}`,
-                url: img.url,
-                storageKey: img.storageKey ?? null,
-                altText: img.altText ?? memoryProd.name,
-                isPrimary: Boolean(img.isPrimary ?? idx === 0),
-                sortOrder: img.sortOrder ?? idx,
-              }))
+              id: `img-${memoryProd.id}-${idx}`,
+              url: img.url,
+              storageKey: img.storageKey ?? null,
+              altText: img.altText ?? memoryProd.name,
+              isPrimary: Boolean(img.isPrimary ?? idx === 0),
+              sortOrder: img.sortOrder ?? idx,
+            }))
             : memoryProd.imageUrl
-            ? [
+              ? [
                 {
                   id: `img-${memoryProd.id}`,
                   url: memoryProd.imageUrl,
@@ -465,7 +465,7 @@ export async function getProductDetailWithActor(
                   sortOrder: 0,
                 },
               ]
-            : [],
+              : [],
       };
     }
 
@@ -624,8 +624,8 @@ export async function getProductDetailWithActor(
             typeof attrs.returnWindowDays === "number"
               ? attrs.returnWindowDays
               : attrs.returnable === false
-              ? null
-              : 7,
+                ? null
+                : 7,
           fitmentHint: (attrs.fitmentHint as string) || null,
           oemReference: (attrs.oemReference as string) || null,
           isOem: Boolean(attrs.isOem),
@@ -914,8 +914,8 @@ export async function createProductWithActor(
       input.returnable === false
         ? null
         : typeof input.returnWindowDays === "number"
-        ? input.returnWindowDays
-        : 7,
+          ? input.returnWindowDays
+          : 7,
     partNumber: input.partNumber || null,
     oemNumber: input.oemNumber || input.oemReference || null,
     subcategoryId: input.subcategoryId || null,
@@ -935,113 +935,113 @@ export async function createProductWithActor(
       let createdProduct: typeof products.$inferSelect;
       try {
         await db.transaction(async (tx) => {
-      // Check whether incoming image storage keys are already associated with any existing product
-      if (input.images && input.images.length > 0) {
-        for (const img of input.images) {
-          if (img.storageKey) {
-            const existingAsset = await tx
-              .select({ id: productImages.id, productId: productImages.productId })
-              .from(productImages)
-              .where(eq(productImages.storageKey, img.storageKey))
-              .limit(1);
+          // Check whether incoming image storage keys are already associated with any existing product
+          if (input.images && input.images.length > 0) {
+            for (const img of input.images) {
+              if (img.storageKey) {
+                const existingAsset = await tx
+                  .select({ id: productImages.id, productId: productImages.productId })
+                  .from(productImages)
+                  .where(eq(productImages.storageKey, img.storageKey))
+                  .limit(1);
 
-            const firstExisting = existingAsset[0];
-            if (firstExisting) {
-              throw new Error(
-                `SECURITY_ERROR: Asset '${img.storageKey}' is already associated with an existing product (${firstExisting.productId}). Upload receipts cannot be reused across products.`
-              );
+                const firstExisting = existingAsset[0];
+                if (firstExisting) {
+                  throw new Error(
+                    `SECURITY_ERROR: Asset '${img.storageKey}' is already associated with an existing product (${firstExisting.productId}). Upload receipts cannot be reused across products.`
+                  );
+                }
+              }
             }
           }
-        }
-      }
 
-      const slug = input.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
+          const slug = input.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/(^-|-$)/g, "");
 
-      const finalBrandId = await resolveBrandUuid(tx, input.brandId);
-      const finalCategoryId = await resolveCategoryUuid(tx, input.categoryId);
+          const finalBrandId = await resolveBrandUuid(tx, input.brandId);
+          const finalCategoryId = await resolveCategoryUuid(tx, input.categoryId);
 
-      const [created] = await tx
-        .insert(products)
-        .values({
-          sku: input.sku.trim().toUpperCase(),
-          slug: `${slug}-${Date.now().toString(36)}`,
-          name: input.name.trim(),
-          brandId: finalBrandId,
-          categoryId: finalCategoryId,
-          priceMinor: input.priceMinor,
-          compareAtPriceMinor: input.compareAtPriceMinor,
-          shortDescription: input.shortDescription,
-          description: input.description,
-          status: targetStatus,
-          attributes: attributesPayload,
-        })
-        .returning();
+          const [created] = await tx
+            .insert(products)
+            .values({
+              sku: input.sku.trim().toUpperCase(),
+              slug: `${slug}-${Date.now().toString(36)}`,
+              name: input.name.trim(),
+              brandId: finalBrandId,
+              categoryId: finalCategoryId,
+              priceMinor: input.priceMinor,
+              compareAtPriceMinor: input.compareAtPriceMinor,
+              shortDescription: input.shortDescription,
+              description: input.description,
+              status: targetStatus,
+              attributes: attributesPayload,
+            })
+            .returning();
 
-      if (!created) {
-        throw new Error("Failed to insert product record into database.");
-      }
+          if (!created) {
+            throw new Error("Failed to insert product record into database.");
+          }
 
-      createdProduct = created;
+          createdProduct = created;
 
-      // Seed initial warehouse inventory record if stock provided
-      if (typeof input.stockQuantity === "number") {
-        try {
-          await tx.insert(inventory).values({
-            productId: created.id,
-            quantityOnHand: input.stockQuantity,
-            reorderLevel: input.lowStockThreshold ?? 2,
-          });
-        } catch {
-          // Non-blocking in mock/fallback environments
-        }
-      }
+          // Seed initial warehouse inventory record if stock provided
+          if (typeof input.stockQuantity === "number") {
+            try {
+              await tx.insert(inventory).values({
+                productId: created.id,
+                quantityOnHand: input.stockQuantity,
+                reorderLevel: input.lowStockThreshold ?? 2,
+              });
+            } catch {
+              // Non-blocking in mock/fallback environments
+            }
+          }
 
-      // Persist normalized product images in productImages table
-      if (input.images && input.images.length > 0) {
-        const imageRecords = input.images.map((img, idx) => ({
-          productId: created.id,
-          storageKey: img.storageKey || null,
-          url: img.url,
-          altText: img.altText || input.name || "Automotive spare part",
-          sortOrder: typeof img.sortOrder === "number" ? img.sortOrder : idx,
-          isPrimary: Boolean(img.isPrimary ?? (idx === 0)),
-        }));
+          // Persist normalized product images in productImages table
+          if (input.images && input.images.length > 0) {
+            const imageRecords = input.images.map((img, idx) => ({
+              productId: created.id,
+              storageKey: img.storageKey || null,
+              url: img.url,
+              altText: img.altText || input.name || "Automotive spare part",
+              sortOrder: typeof img.sortOrder === "number" ? img.sortOrder : idx,
+              isPrimary: Boolean(img.isPrimary ?? (idx === 0)),
+            }));
 
-        await tx.insert(productImages).values(imageRecords);
+            await tx.insert(productImages).values(imageRecords);
 
-        // Stage C: Verify and commit media upload sessions in the same transaction
-        const attachments: EntityMediaAttachment[] = input.images
-          .filter((img): img is typeof img & { storageKey: string } => Boolean(img.storageKey))
-          .map((img) => ({
-            storageKey: img.storageKey,
-            uploadReceipt: img.uploadReceipt,
-            fieldName: "gallery",
-          }));
+            // Stage C: Verify and commit media upload sessions in the same transaction
+            const attachments: EntityMediaAttachment[] = input.images
+              .filter((img): img is typeof img & { storageKey: string } => Boolean(img.storageKey))
+              .map((img) => ({
+                storageKey: img.storageKey,
+                uploadReceipt: img.uploadReceipt,
+                fieldName: "gallery",
+              }));
 
-        if (attachments.length > 0) {
-          await verifyAndCommitMediaUploadSessions({
-            tx,
-            attachments,
-            entityType: "product",
-            entityId: created.id,
-            actorId: user.id,
-            expectedFolder: CLOUDINARY_FOLDERS.products,
-          });
-        }
-      } else if (input.primaryImageUrl) {
-        await tx.insert(productImages).values({
-          productId: created.id,
-          storageKey: null,
-          url: input.primaryImageUrl,
-          altText: input.name || "Automotive spare part",
-          sortOrder: 0,
-          isPrimary: true,
+            if (attachments.length > 0) {
+              await verifyAndCommitMediaUploadSessions({
+                tx,
+                attachments,
+                entityType: "product",
+                entityId: created.id,
+                actorId: user.id,
+                expectedFolder: CLOUDINARY_FOLDERS.products,
+              });
+            }
+          } else if (input.primaryImageUrl) {
+            await tx.insert(productImages).values({
+              productId: created.id,
+              storageKey: null,
+              url: input.primaryImageUrl,
+              altText: input.name || "Automotive spare part",
+              sortOrder: 0,
+              isPrimary: true,
+            });
+          }
         });
-      }
-    });
 
         invalidateAdminCache("products");
         return {
@@ -1093,8 +1093,8 @@ export async function createProductWithActor(
       input.returnable === false
         ? null
         : typeof input.returnWindowDays === "number"
-        ? input.returnWindowDays
-        : 7,
+          ? input.returnWindowDays
+          : 7,
     partNumber: input.partNumber || null,
     oemNumber: input.oemNumber || input.oemReference || null,
     oemReference: input.oemReference || input.oemNumber || null,
@@ -1195,308 +1195,308 @@ export async function updateProductWithActor(
 
       try {
         await db.transaction(async (tx) => {
-      const existing = await tx.query.products.findFirst({
-        where: eq(products.id, input.id),
-      });
+          const existing = await tx.query.products.findFirst({
+            where: eq(products.id, input.id),
+          });
 
-      if (!existing) {
-        throw new Error(`Product not found with ID: ${input.id}`);
-      }
+          if (!existing) {
+            throw new Error(`Product not found with ID: ${input.id}`);
+          }
 
-      // 1. Fetch current persisted images for this exact product inside transaction
-      const currentImages = await tx
-        .select()
-        .from(productImages)
-        .where(eq(productImages.productId, input.id));
+          // 1. Fetch current persisted images for this exact product inside transaction
+          const currentImages = await tx
+            .select()
+            .from(productImages)
+            .where(eq(productImages.productId, input.id));
 
-      const currentStorageKeys = new Set(
-        currentImages
-          .map((img) => img.storageKey)
-          .filter((k): k is string => Boolean(k))
-      );
+          const currentStorageKeys = new Set(
+            currentImages
+              .map((img) => img.storageKey)
+              .filter((k): k is string => Boolean(k))
+          );
 
-      // 2. Receipt verification & unauthorized reuse check for newly introduced images
-      if (input.images && input.images.length > 0) {
-        for (const img of input.images) {
-          if (img.storageKey) {
-            const conflict = await tx
-              .select({ id: productImages.id, productId: productImages.productId })
-              .from(productImages)
-              .where(
-                and(
-                  eq(productImages.storageKey, img.storageKey),
-                  ne(productImages.productId, input.id)
+          // 2. Receipt verification & unauthorized reuse check for newly introduced images
+          if (input.images && input.images.length > 0) {
+            for (const img of input.images) {
+              if (img.storageKey) {
+                const conflict = await tx
+                  .select({ id: productImages.id, productId: productImages.productId })
+                  .from(productImages)
+                  .where(
+                    and(
+                      eq(productImages.storageKey, img.storageKey),
+                      ne(productImages.productId, input.id)
+                    )
+                  )
+                  .limit(1);
+
+                const firstConflict = conflict[0];
+                if (firstConflict) {
+                  throw new Error(
+                    `SECURITY_ERROR: Asset '${img.storageKey}' is already associated with another product (${firstConflict.productId}). Upload receipts cannot be reused across products.`
+                  );
+                }
+              }
+            }
+
+            const receiptCheck = await verifyProductImageReceipts(input.images, user, {
+              persistedKeys: currentStorageKeys,
+            });
+            if (!receiptCheck.valid) {
+              throw new Error(`SECURITY_ERROR: ${receiptCheck.error}`);
+            }
+          }
+
+          // 3. Ownership and cross-product verification for staged deletions
+          if (input.stagedDeletedStorageKeys && input.stagedDeletedStorageKeys.length > 0) {
+            // Deduplicate requested keys
+            const requestedKeys = Array.from(new Set(input.stagedDeletedStorageKeys));
+
+            for (const reqKey of requestedKeys) {
+              // Reject if not valid format
+              if (!isValidProductAssetPublicId(reqKey)) {
+                continue;
+              }
+
+              // Rule 1: If key remains in updated image list, it MUST NOT be deleted from Cloudinary
+              if (retainedIncomingKeys.has(reqKey)) {
+                continue;
+              }
+
+              // Rule 2: Reject if not currently associated with this exact product
+              if (!currentStorageKeys.has(reqKey)) {
+                continue;
+              }
+
+              // Rule: Check if key is still referenced by another product
+              const otherReferences = await tx
+                .select({ id: productImages.id })
+                .from(productImages)
+                .where(
+                  and(
+                    eq(productImages.storageKey, reqKey),
+                    ne(productImages.productId, input.id)
+                  )
                 )
-              )
-              .limit(1);
+                .limit(1);
 
-            const firstConflict = conflict[0];
-            if (firstConflict) {
-              throw new Error(
-                `SECURITY_ERROR: Asset '${img.storageKey}' is already associated with another product (${firstConflict.productId}). Upload receipts cannot be reused across products.`
+              if (otherReferences.length > 0) {
+                // Still referenced by another product: do NOT delete from Cloudinary
+                continue;
+              }
+
+              verifiedKeysToDelete.push(reqKey);
+            }
+          }
+
+          const currentAttrs = (existing.attributes || {}) as Record<string, unknown>;
+
+          // Safely merge attributes preserving existing condition/disclosures
+          const mergedAttrs = {
+            ...currentAttrs,
+            ...(input.origin !== undefined ? { origin: input.origin } : {}),
+            ...(input.condition !== undefined ? { condition: input.condition } : {}),
+            ...(input.conditionGrade !== undefined ? { conditionGrade: input.conditionGrade } : {}),
+            ...(input.conditionNotes !== undefined ? { conditionNotes: input.conditionNotes } : {}),
+            ...(input.visibleWearOrDefects !== undefined ? { visibleWearOrDefects: input.visibleWearOrDefects } : {}),
+            ...(input.testedStatus !== undefined ? { testedStatus: input.testedStatus } : {}),
+            ...(input.inspectionStatus !== undefined ? { inspectionStatus: input.inspectionStatus } : {}),
+            ...(input.warrantyDetails !== undefined ? { warrantyDetails: input.warrantyDetails } : {}),
+            ...(typeof input.returnable === "boolean" ? { returnable: input.returnable } : {}),
+            ...(input.returnWindowDays !== undefined
+              ? { returnWindowDays: input.returnable === false ? null : input.returnWindowDays }
+              : {}),
+            ...(input.partNumber !== undefined ? { partNumber: input.partNumber } : {}),
+            ...(input.oemNumber !== undefined ? { oemNumber: input.oemNumber } : {}),
+            ...(input.subcategoryId !== undefined ? { subcategoryId: input.subcategoryId } : {}),
+            ...(input.fitmentHint !== undefined ? { fitmentHint: input.fitmentHint } : {}),
+            ...(input.oemReference !== undefined ? { oemReference: input.oemReference } : {}),
+            ...(input.isOem !== undefined ? { isOem: input.isOem } : {}),
+            ...(input.fitments !== undefined ? { fitments: input.fitments } : {}),
+          };
+
+          const updateFields: Record<string, unknown> = {
+            attributes: mergedAttrs,
+            updatedAt: new Date(),
+          };
+
+          if (input.name !== undefined) updateFields.name = input.name.trim();
+          if (input.sku !== undefined) updateFields.sku = input.sku.trim().toUpperCase();
+          if (input.categoryId !== undefined) {
+            updateFields.categoryId = await resolveCategoryUuid(tx, input.categoryId);
+          }
+          if (input.brandId !== undefined) {
+            updateFields.brandId = await resolveBrandUuid(tx, input.brandId);
+          }
+          if (input.priceMinor !== undefined) updateFields.priceMinor = input.priceMinor;
+          if (input.compareAtPriceMinor !== undefined) updateFields.compareAtPriceMinor = input.compareAtPriceMinor;
+          if (input.shortDescription !== undefined) updateFields.shortDescription = input.shortDescription;
+          if (input.description !== undefined) updateFields.description = input.description;
+          if (input.status !== undefined) {
+            if (input.status === "active") {
+              const targetCondition =
+                input.condition !== undefined
+                  ? input.condition
+                  : parseProductCondition(currentAttrs.condition);
+              if (targetCondition === "unclassified" || !targetCondition) {
+                throw new Error(
+                  "PUBLISHING_BLOCKED: Product condition (New or Pre-Owned) is mandatory before publishing."
+                );
+              }
+            }
+            updateFields.status = input.status;
+          }
+
+          // Invariant: Failed inspection on used parts must never permit active publishing
+          const resultingStatus = input.status !== undefined ? input.status : existing.status;
+          const resultingCondition =
+            input.condition !== undefined
+              ? input.condition
+              : parseProductCondition(currentAttrs.condition);
+          const resultingInspection =
+            input.inspectionStatus !== undefined
+              ? input.inspectionStatus
+              : (currentAttrs.inspectionStatus as string | undefined);
+
+          if (
+            resultingStatus === "active" &&
+            resultingCondition === "used" &&
+            resultingInspection === "failed"
+          ) {
+            throw new Error(
+              "VALIDATION_ERROR: Cannot publish pre-owned product with failed inspection status as active. Save as draft or archived."
+            );
+          }
+
+          const [updated] = await tx
+            .update(products)
+            .set(updateFields)
+            .where(eq(products.id, input.id))
+            .returning();
+
+          if (!updated) {
+            throw new Error(`Failed to update product with ID: ${input.id}`);
+          }
+
+          updatedProduct = updated;
+
+          // Update normalized images in productImages if provided
+          if (input.images !== undefined) {
+            await tx.delete(productImages).where(eq(productImages.productId, input.id));
+
+            if (input.images && input.images.length > 0) {
+              const imageRecords = input.images.map((img, idx) => ({
+                productId: input.id,
+                storageKey: img.storageKey || null,
+                url: img.url,
+                altText: img.altText || updated.name || "Automotive spare part",
+                sortOrder: typeof img.sortOrder === "number" ? img.sortOrder : idx,
+                isPrimary: Boolean(img.isPrimary ?? (idx === 0)),
+              }));
+              await tx.insert(productImages).values(imageRecords);
+
+              // Stage C: Verify and commit media upload sessions in the same transaction
+              const attachments: EntityMediaAttachment[] = input.images
+                .filter((img): img is typeof img & { storageKey: string } => Boolean(img.storageKey))
+                .map((img) => ({
+                  storageKey: img.storageKey,
+                  uploadReceipt: img.uploadReceipt,
+                  fieldName: "gallery",
+                }));
+
+              if (attachments.length > 0) {
+                await verifyAndCommitMediaUploadSessions({
+                  tx,
+                  attachments,
+                  entityType: "product",
+                  entityId: input.id,
+                  actorId: user.id,
+                  expectedFolder: CLOUDINARY_FOLDERS.products,
+                });
+              }
+            }
+          }
+
+          // Update inventory stock quantity and/or alert threshold if provided
+          if (input.stockQuantity !== undefined || input.lowStockThreshold !== undefined) {
+            try {
+              const existingInv = await tx
+                .select({ id: inventory.id })
+                .from(inventory)
+                .where(eq(inventory.productId, input.id))
+                .limit(1);
+
+              if (existingInv.length > 0) {
+                await tx
+                  .update(inventory)
+                  .set({
+                    ...(input.stockQuantity !== undefined ? { quantityOnHand: input.stockQuantity } : {}),
+                    ...(input.lowStockThreshold !== undefined ? { reorderLevel: input.lowStockThreshold } : {}),
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(inventory.productId, input.id));
+              } else {
+                await tx.insert(inventory).values({
+                  productId: input.id,
+                  quantityOnHand: input.stockQuantity ?? 1,
+                  quantityReserved: 0,
+                  reorderLevel: input.lowStockThreshold ?? 2,
+                });
+              }
+            } catch {
+              // Non-blocking in mock/fallback environments
+            }
+          }
+        });
+
+        // Cloudinary deletion runs ONLY AFTER the database transaction has successfully committed
+        const failedDeletions: Array<{ storageKey: string; error: string }> = [];
+        const successfulDeletions: string[] = [];
+
+        if (verifiedKeysToDelete.length > 0) {
+          const { deleteCloudinaryAsset } = await import("@/lib/cloudinary");
+          for (const storageKey of verifiedKeysToDelete) {
+            try {
+              const delRes = await deleteCloudinaryAsset(storageKey, { userOverride: user });
+              if (delRes.success) {
+                successfulDeletions.push(storageKey);
+              } else {
+                const errStr = delRes.error || "Unknown deletion error";
+                failedDeletions.push({ storageKey, error: errStr });
+                console.warn(
+                  `[Cloudinary Cleanup] Post-update deletion failed for asset '${storageKey}': ${errStr}`
+                );
+              }
+            } catch (delErr) {
+              const errStr = delErr instanceof Error ? delErr.message : "Deletion error";
+              failedDeletions.push({ storageKey, error: errStr });
+              console.warn(
+                `[Cloudinary Cleanup] Post-update deletion exception for asset '${storageKey}': ${errStr}`
               );
             }
           }
         }
 
-        const receiptCheck = await verifyProductImageReceipts(input.images, user, {
-          persistedKeys: currentStorageKeys,
-        });
-        if (!receiptCheck.valid) {
-          throw new Error(`SECURITY_ERROR: ${receiptCheck.error}`);
-        }
-      }
-
-      // 3. Ownership and cross-product verification for staged deletions
-      if (input.stagedDeletedStorageKeys && input.stagedDeletedStorageKeys.length > 0) {
-        // Deduplicate requested keys
-        const requestedKeys = Array.from(new Set(input.stagedDeletedStorageKeys));
-
-        for (const reqKey of requestedKeys) {
-          // Reject if not valid format
-          if (!isValidProductAssetPublicId(reqKey)) {
-            continue;
-          }
-
-          // Rule 1: If key remains in updated image list, it MUST NOT be deleted from Cloudinary
-          if (retainedIncomingKeys.has(reqKey)) {
-            continue;
-          }
-
-          // Rule 2: Reject if not currently associated with this exact product
-          if (!currentStorageKeys.has(reqKey)) {
-            continue;
-          }
-
-          // Rule: Check if key is still referenced by another product
-          const otherReferences = await tx
-            .select({ id: productImages.id })
-            .from(productImages)
-            .where(
-              and(
-                eq(productImages.storageKey, reqKey),
-                ne(productImages.productId, input.id)
-              )
-            )
-            .limit(1);
-
-          if (otherReferences.length > 0) {
-            // Still referenced by another product: do NOT delete from Cloudinary
-            continue;
-          }
-
-          verifiedKeysToDelete.push(reqKey);
-        }
-      }
-
-      const currentAttrs = (existing.attributes || {}) as Record<string, unknown>;
-
-      // Safely merge attributes preserving existing condition/disclosures
-      const mergedAttrs = {
-        ...currentAttrs,
-        ...(input.origin !== undefined ? { origin: input.origin } : {}),
-        ...(input.condition !== undefined ? { condition: input.condition } : {}),
-        ...(input.conditionGrade !== undefined ? { conditionGrade: input.conditionGrade } : {}),
-        ...(input.conditionNotes !== undefined ? { conditionNotes: input.conditionNotes } : {}),
-        ...(input.visibleWearOrDefects !== undefined ? { visibleWearOrDefects: input.visibleWearOrDefects } : {}),
-        ...(input.testedStatus !== undefined ? { testedStatus: input.testedStatus } : {}),
-        ...(input.inspectionStatus !== undefined ? { inspectionStatus: input.inspectionStatus } : {}),
-        ...(input.warrantyDetails !== undefined ? { warrantyDetails: input.warrantyDetails } : {}),
-        ...(typeof input.returnable === "boolean" ? { returnable: input.returnable } : {}),
-        ...(input.returnWindowDays !== undefined
-          ? { returnWindowDays: input.returnable === false ? null : input.returnWindowDays }
-          : {}),
-        ...(input.partNumber !== undefined ? { partNumber: input.partNumber } : {}),
-        ...(input.oemNumber !== undefined ? { oemNumber: input.oemNumber } : {}),
-        ...(input.subcategoryId !== undefined ? { subcategoryId: input.subcategoryId } : {}),
-        ...(input.fitmentHint !== undefined ? { fitmentHint: input.fitmentHint } : {}),
-        ...(input.oemReference !== undefined ? { oemReference: input.oemReference } : {}),
-        ...(input.isOem !== undefined ? { isOem: input.isOem } : {}),
-        ...(input.fitments !== undefined ? { fitments: input.fitments } : {}),
-      };
-
-      const updateFields: Record<string, unknown> = {
-        attributes: mergedAttrs,
-        updatedAt: new Date(),
-      };
-
-      if (input.name !== undefined) updateFields.name = input.name.trim();
-      if (input.sku !== undefined) updateFields.sku = input.sku.trim().toUpperCase();
-      if (input.categoryId !== undefined) {
-        updateFields.categoryId = await resolveCategoryUuid(tx, input.categoryId);
-      }
-      if (input.brandId !== undefined) {
-        updateFields.brandId = await resolveBrandUuid(tx, input.brandId);
-      }
-      if (input.priceMinor !== undefined) updateFields.priceMinor = input.priceMinor;
-      if (input.compareAtPriceMinor !== undefined) updateFields.compareAtPriceMinor = input.compareAtPriceMinor;
-      if (input.shortDescription !== undefined) updateFields.shortDescription = input.shortDescription;
-      if (input.description !== undefined) updateFields.description = input.description;
-      if (input.status !== undefined) {
-        if (input.status === "active") {
-          const targetCondition =
-            input.condition !== undefined
-              ? input.condition
-              : parseProductCondition(currentAttrs.condition);
-          if (targetCondition === "unclassified" || !targetCondition) {
-            throw new Error(
-              "PUBLISHING_BLOCKED: Product condition (New or Pre-Owned) is mandatory before publishing."
-            );
-          }
-        }
-        updateFields.status = input.status;
-      }
-
-      // Invariant: Failed inspection on used parts must never permit active publishing
-      const resultingStatus = input.status !== undefined ? input.status : existing.status;
-      const resultingCondition =
-        input.condition !== undefined
-          ? input.condition
-          : parseProductCondition(currentAttrs.condition);
-      const resultingInspection =
-        input.inspectionStatus !== undefined
-          ? input.inspectionStatus
-          : (currentAttrs.inspectionStatus as string | undefined);
-
-      if (
-        resultingStatus === "active" &&
-        resultingCondition === "used" &&
-        resultingInspection === "failed"
-      ) {
-        throw new Error(
-          "VALIDATION_ERROR: Cannot publish pre-owned product with failed inspection status as active. Save as draft or archived."
-        );
-      }
-
-      const [updated] = await tx
-        .update(products)
-        .set(updateFields)
-        .where(eq(products.id, input.id))
-        .returning();
-
-      if (!updated) {
-        throw new Error(`Failed to update product with ID: ${input.id}`);
-      }
-
-      updatedProduct = updated;
-
-      // Update normalized images in productImages if provided
-      if (input.images !== undefined) {
-        await tx.delete(productImages).where(eq(productImages.productId, input.id));
-
-        if (input.images && input.images.length > 0) {
-          const imageRecords = input.images.map((img, idx) => ({
-            productId: input.id,
-            storageKey: img.storageKey || null,
-            url: img.url,
-            altText: img.altText || updated.name || "Automotive spare part",
-            sortOrder: typeof img.sortOrder === "number" ? img.sortOrder : idx,
-            isPrimary: Boolean(img.isPrimary ?? (idx === 0)),
-          }));
-          await tx.insert(productImages).values(imageRecords);
-
-          // Stage C: Verify and commit media upload sessions in the same transaction
-          const attachments: EntityMediaAttachment[] = input.images
-            .filter((img): img is typeof img & { storageKey: string } => Boolean(img.storageKey))
-            .map((img) => ({
-              storageKey: img.storageKey,
-              uploadReceipt: img.uploadReceipt,
-              fieldName: "gallery",
-            }));
-
-          if (attachments.length > 0) {
-            await verifyAndCommitMediaUploadSessions({
-              tx,
-              attachments,
-              entityType: "product",
-              entityId: input.id,
-              actorId: user.id,
-              expectedFolder: CLOUDINARY_FOLDERS.products,
-            });
-          }
-        }
-      }
-
-      // Update inventory stock quantity and/or alert threshold if provided
-      if (input.stockQuantity !== undefined || input.lowStockThreshold !== undefined) {
-        try {
-          const existingInv = await tx
-            .select({ id: inventory.id })
-            .from(inventory)
-            .where(eq(inventory.productId, input.id))
-            .limit(1);
-
-          if (existingInv.length > 0) {
-            await tx
-              .update(inventory)
-              .set({
-                ...(input.stockQuantity !== undefined ? { quantityOnHand: input.stockQuantity } : {}),
-                ...(input.lowStockThreshold !== undefined ? { reorderLevel: input.lowStockThreshold } : {}),
-                updatedAt: new Date(),
-              })
-              .where(eq(inventory.productId, input.id));
-          } else {
-            await tx.insert(inventory).values({
-              productId: input.id,
-              quantityOnHand: input.stockQuantity ?? 1,
-              quantityReserved: 0,
-              reorderLevel: input.lowStockThreshold ?? 2,
-            });
-          }
-        } catch {
-          // Non-blocking in mock/fallback environments
-        }
-      }
-    });
-
-    // Cloudinary deletion runs ONLY AFTER the database transaction has successfully committed
-    const failedDeletions: Array<{ storageKey: string; error: string }> = [];
-    const successfulDeletions: string[] = [];
-
-    if (verifiedKeysToDelete.length > 0) {
-      const { deleteCloudinaryAsset } = await import("@/lib/cloudinary");
-      for (const storageKey of verifiedKeysToDelete) {
-        try {
-          const delRes = await deleteCloudinaryAsset(storageKey, { userOverride: user });
-          if (delRes.success) {
-            successfulDeletions.push(storageKey);
-          } else {
-            const errStr = delRes.error || "Unknown deletion error";
-            failedDeletions.push({ storageKey, error: errStr });
-            console.warn(
-              `[Cloudinary Cleanup] Post-update deletion failed for asset '${storageKey}': ${errStr}`
-            );
-          }
-        } catch (delErr) {
-          const errStr = delErr instanceof Error ? delErr.message : "Deletion error";
-          failedDeletions.push({ storageKey, error: errStr });
-          console.warn(
-            `[Cloudinary Cleanup] Post-update deletion exception for asset '${storageKey}': ${errStr}`
-          );
-        }
-      }
-    }
-
-    invalidateAdminCache("products");
-    const hasCleanupWarnings = failedDeletions.length > 0;
-    return {
-      success: true,
-      productId: updatedProduct!.id,
-      status: updatedProduct!.status,
-      message: hasCleanupWarnings
-        ? `Product "${updatedProduct!.name}" updated successfully. Note: ${failedDeletions.length} unreferenced media asset(s) could not be removed from Cloudinary.`
-        : `Product "${updatedProduct!.name}" updated successfully.`,
-      cleanup: {
-        attemptedCount: verifiedKeysToDelete.length,
-        deletedCount: successfulDeletions.length,
-        failedCount: failedDeletions.length,
-        failedKeys: failedDeletions,
-        hasFailures: hasCleanupWarnings,
-        warning: hasCleanupWarnings
-          ? `Database update succeeded, but Cloudinary asset cleanup encountered failures for: ${failedDeletions.map((f) => f.storageKey).join(", ")}.`
-          : undefined,
-      },
-    };
+        invalidateAdminCache("products");
+        const hasCleanupWarnings = failedDeletions.length > 0;
+        return {
+          success: true,
+          productId: updatedProduct!.id,
+          status: updatedProduct!.status,
+          message: hasCleanupWarnings
+            ? `Product "${updatedProduct!.name}" updated successfully. Note: ${failedDeletions.length} unreferenced media asset(s) could not be removed from Cloudinary.`
+            : `Product "${updatedProduct!.name}" updated successfully.`,
+          cleanup: {
+            attemptedCount: verifiedKeysToDelete.length,
+            deletedCount: successfulDeletions.length,
+            failedCount: failedDeletions.length,
+            failedKeys: failedDeletions,
+            hasFailures: hasCleanupWarnings,
+            warning: hasCleanupWarnings
+              ? `Database update succeeded, but Cloudinary asset cleanup encountered failures for: ${failedDeletions.map((f) => f.storageKey).join(", ")}.`
+              : undefined,
+          },
+        };
       } catch (dbErr) {
         if (!isExplicitDevOrTest() || !isDbConnectionError(dbErr)) {
           throw dbErr;
@@ -2191,7 +2191,7 @@ export async function getAdminCategories(
             (s) =>
               s.categorySlug.toLowerCase() === cat.slug.toLowerCase() ||
               resolveCanonicalCategorySlug(s.categorySlug).toLowerCase() ===
-                resolveCanonicalCategorySlug(cat.slug).toLowerCase()
+              resolveCanonicalCategorySlug(cat.slug).toLowerCase()
           );
           for (const sub of matchingSettings) {
             if (!catSubs.some((s) => s.slug.toLowerCase() === sub.slug.toLowerCase())) {
@@ -2726,18 +2726,18 @@ export async function deleteAdminSubcategory(
           .where(
             isCatUuid
               ? or(
-                  ilike(categories.slug, catClean),
-                  ilike(categories.slug, canon),
-                  ilike(categories.slug, catRaw),
-                  ilike(categories.name, catRaw),
-                  eq(categories.id, catRaw)
-                )
+                ilike(categories.slug, catClean),
+                ilike(categories.slug, canon),
+                ilike(categories.slug, catRaw),
+                ilike(categories.name, catRaw),
+                eq(categories.id, catRaw)
+              )
               : or(
-                  ilike(categories.slug, catClean),
-                  ilike(categories.slug, canon),
-                  ilike(categories.slug, catRaw),
-                  ilike(categories.name, catRaw)
-                )
+                ilike(categories.slug, catClean),
+                ilike(categories.slug, canon),
+                ilike(categories.slug, catRaw),
+                ilike(categories.name, catRaw)
+              )
           );
 
         const parentIds = parentRows.map((r) => r.id);
@@ -2745,21 +2745,21 @@ export async function deleteAdminSubcategory(
         // Find and delete subcategory row in DB if exists
         const subWhere = parentIds.length > 0
           ? and(
-              or(
-                ilike(categories.slug, subClean),
-                ilike(categories.slug, subRaw),
-                ilike(categories.name, subRaw)
-              ),
-              inArray(categories.parentId, parentIds)
-            )
+            or(
+              ilike(categories.slug, subClean),
+              ilike(categories.slug, subRaw),
+              ilike(categories.name, subRaw)
+            ),
+            inArray(categories.parentId, parentIds)
+          )
           : and(
-              or(
-                ilike(categories.slug, subClean),
-                ilike(categories.slug, subRaw),
-                ilike(categories.name, subRaw)
-              ),
-              isNotNull(categories.parentId)
-            );
+            or(
+              ilike(categories.slug, subClean),
+              ilike(categories.slug, subRaw),
+              ilike(categories.name, subRaw)
+            ),
+            isNotNull(categories.parentId)
+          );
 
         const subRows = await db
           .select({ id: categories.id })
@@ -2904,18 +2904,18 @@ export async function deleteAdminCategory(
         const isUuid = UUID_REGEX.test(rawInput);
         const whereClause = isUuid
           ? or(
-              ilike(categories.slug, cleanSlug),
-              ilike(categories.slug, canon),
-              ilike(categories.slug, rawInput),
-              ilike(categories.name, rawInput),
-              eq(categories.id, rawInput)
-            )
+            ilike(categories.slug, cleanSlug),
+            ilike(categories.slug, canon),
+            ilike(categories.slug, rawInput),
+            ilike(categories.name, rawInput),
+            eq(categories.id, rawInput)
+          )
           : or(
-              ilike(categories.slug, cleanSlug),
-              ilike(categories.slug, canon),
-              ilike(categories.slug, rawInput),
-              ilike(categories.name, rawInput)
-            );
+            ilike(categories.slug, cleanSlug),
+            ilike(categories.slug, canon),
+            ilike(categories.slug, rawInput),
+            ilike(categories.name, rawInput)
+          );
 
         const foundRows = await db
           .select({ id: categories.id, slug: categories.slug })
@@ -4179,4 +4179,105 @@ export {
   planDryRunCleanup,
   assertExecutionForbidden,
 } from "./orphan-lifecycle";
+
+import { STORE_CONTACT_CONFIG } from "@/lib/constants/store-config";
+
+export interface FooterBusinessInfoDTO {
+  addressLines: string[];
+  phoneDisplay: string;
+  supportEmail: string;
+  operatingHours: string;
+}
+
+const globalForFooter = globalThis as typeof globalThis & {
+  __hsFooterBusinessInfo?: FooterBusinessInfoDTO;
+};
+
+export async function getFooterBusinessInfo(): Promise<FooterBusinessInfoDTO> {
+  const defaults: FooterBusinessInfoDTO = {
+    addressLines: [...STORE_CONTACT_CONFIG.addressLines],
+    phoneDisplay: STORE_CONTACT_CONFIG.phoneDisplay,
+    supportEmail: STORE_CONTACT_CONFIG.supportEmail,
+    operatingHours: STORE_CONTACT_CONFIG.operatingHours,
+  };
+
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        const [row] = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "contact_business_info"))
+          .limit(1);
+        if (row?.value && typeof row.value === "object") {
+          const val = row.value as Partial<FooterBusinessInfoDTO>;
+          return {
+            addressLines:
+              Array.isArray(val.addressLines) && val.addressLines.length > 0
+                ? val.addressLines
+                : defaults.addressLines,
+            phoneDisplay: val.phoneDisplay || defaults.phoneDisplay,
+            supportEmail: val.supportEmail || defaults.supportEmail,
+            operatingHours: val.operatingHours || defaults.operatingHours,
+          };
+        }
+      } catch {
+        // Fallback to in-memory or defaults if DB unreachable
+      }
+    }
+  }
+
+  return globalForFooter.__hsFooterBusinessInfo ?? defaults;
+}
+
+export async function updateFooterBusinessInfo(
+  input: FooterBusinessInfoDTO,
+  userOverride?: SafeUser | null
+): Promise<FooterBusinessInfoDTO> {
+  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+
+  const sanitized: FooterBusinessInfoDTO = {
+    addressLines: input.addressLines.map((l) => l.trim()).filter(Boolean),
+    phoneDisplay: input.phoneDisplay.trim(),
+    supportEmail: input.supportEmail.trim(),
+    operatingHours: input.operatingHours.trim(),
+  };
+
+  if (sanitized.addressLines.length === 0) {
+    throw new Error("At least one address line is required.");
+  }
+  if (!sanitized.phoneDisplay) {
+    throw new Error("Phone number is required.");
+  }
+  if (!sanitized.supportEmail) {
+    throw new Error("Support email is required.");
+  }
+
+  globalForFooter.__hsFooterBusinessInfo = sanitized;
+
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        await db
+          .insert(siteSettings)
+          .values({
+            key: "contact_business_info",
+            value: sanitized,
+          })
+          .onConflictDoUpdate({
+            target: siteSettings.key,
+            set: { value: sanitized },
+          });
+      } catch (err) {
+        if (process.env.NODE_ENV !== "development") {
+          throw err;
+        }
+      }
+    }
+  }
+
+  return sanitized;
+}
 

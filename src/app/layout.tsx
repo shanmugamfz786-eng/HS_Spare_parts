@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import "@/styles/globals.css";
 import { StorefrontChrome } from "@/components/layout/storefront-chrome";
 import { RouteProgressBar } from "@/components/layout/route-progress-bar";
+import { getFooterBusinessInfo } from "@/features/admin/service";
 
 export const metadata: Metadata = {
   title: {
@@ -34,18 +35,20 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const contactInfo = await getFooterBusinessInfo().catch(() => undefined);
+
   return (
     <html lang="en" className="scroll-smooth">
       <body className="min-h-screen bg-[#F8F9FA] text-charcoal antialiased flex flex-col selection:bg-ember selection:text-paper">
         <Suspense fallback={null}>
           <RouteProgressBar />
         </Suspense>
-        <StorefrontChrome>{children}</StorefrontChrome>
+        <StorefrontChrome contactInfo={contactInfo}>{children}</StorefrontChrome>
       </body>
     </html>
   );

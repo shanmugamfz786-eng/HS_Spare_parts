@@ -14,9 +14,16 @@ import {
 } from "lucide-react";
 import { NAVBAR_CATEGORIES } from "@/lib/constants/navigation";
 import { STORE_CONTACT_CONFIG, STORE_POLICY_CONFIG } from "@/lib/constants/store-config";
+import type { FooterBusinessInfoDTO } from "@/features/admin/service";
 
-export function Footer() {
+export function Footer({ contactInfo }: { contactInfo?: FooterBusinessInfoDTO }) {
   const currentYear = new Date().getFullYear();
+  const contact = contactInfo ?? {
+    addressLines: STORE_CONTACT_CONFIG.addressLines,
+    phoneDisplay: STORE_CONTACT_CONFIG.phoneDisplay,
+    supportEmail: STORE_CONTACT_CONFIG.supportEmail,
+    operatingHours: STORE_CONTACT_CONFIG.operatingHours,
+  };
 
   return (
     <footer className="bg-ink-raised border-t border-gray-800 text-gray-300 text-sm mt-auto">
@@ -180,18 +187,18 @@ export function Footer() {
             <ul className="space-y-3 text-xs text-gray-400">
               <li className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-ember flex-shrink-0 mt-0.5" />
-                <span>{STORE_CONTACT_CONFIG.addressLines.join(", ")}</span>
+                <span>{contact.addressLines.join(", ")}</span>
               </li>
               <li className="flex items-center gap-2">
                 <PhoneCall className="w-4 h-4 text-ember flex-shrink-0" />
-                <span>{STORE_CONTACT_CONFIG.phoneDisplay}</span>
+                <span>{contact.phoneDisplay}</span>
               </li>
               <li className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-ember flex-shrink-0" />
-                <span>{STORE_CONTACT_CONFIG.supportEmail}</span>
+                <span>{contact.supportEmail}</span>
               </li>
               <li className="text-[11px] text-gray-400 pt-1">
-                {STORE_CONTACT_CONFIG.operatingHours}
+                {contact.operatingHours}
               </li>
             </ul>
           </div>
