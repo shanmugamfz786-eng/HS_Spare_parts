@@ -8,20 +8,22 @@ import { getFooterBusinessInfo } from "@/features/admin/service";
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.hsspareparts.in"),
   title: {
-    template: "%s | HS Spare Parts",
-    default: "HS Spare Parts — Right Part. Right Price. Guaranteed Fitment.",
+    template: "%s | HS Spare Parts Coimbatore",
+    default: "HS Spare Parts Coimbatore — Used & New Car Spare Parts",
   },
   description:
-    "Discover quality new and pre-owned automotive spare parts for your car in India. Browse engine parts, suspension, steering, brakes, and more.",
+    "Buy quality used and new car spare parts in Coimbatore, Tamil Nadu from HS Spare Parts (SIDCO, Sundarapuram). Browse engine, brake, suspension, electrical & body parts.",
   keywords: [
-    "automotive spare parts",
-    "used car spare parts India",
-    "car parts online",
+    "coimbatore spare parts",
+    "used car spare parts coimbatore",
+    "car spare parts coimbatore",
+    "second hand car parts coimbatore",
+    "HS Spare Parts",
+    "automotive spare parts India",
     "genuine auto spares India",
     "suspension and steering",
     "engine parts",
     "brake pads",
-    "OEM car spares",
   ],
   authors: [{ name: "HS Spare Parts" }],
   alternates: {
@@ -32,21 +34,21 @@ export const metadata: Metadata = {
     locale: "en_IN",
     url: "https://www.hsspareparts.in",
     siteName: "HS Spare Parts",
-    title: "HS Spare Parts — Right Part. Right Price.",
+    title: "HS Spare Parts Coimbatore — Used & New Car Spare Parts",
     description:
-      "Discover quality new and pre-owned automotive spare parts for your car in India.",
+      "Buy quality used and new car spare parts in Coimbatore, Tamil Nadu from HS Spare Parts (SIDCO, Sundarapuram).",
     images: [
       {
         url: "/images/hs-logo.png",
-        alt: "HS Spare Parts Logo",
+        alt: "HS Spare Parts Coimbatore Logo",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "HS Spare Parts — Right Part. Right Price.",
+    title: "HS Spare Parts Coimbatore — Used & New Car Spare Parts",
     description:
-      "Discover quality new and pre-owned automotive spare parts for your car in India.",
+      "Buy quality used and new car spare parts in Coimbatore, Tamil Nadu from HS Spare Parts.",
     images: ["/images/hs-logo.png"],
   },
   robots: {
