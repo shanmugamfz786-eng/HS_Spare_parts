@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductByIdOrSlug } from "@/server/catalogue/catalogue-service";
@@ -23,6 +24,48 @@ interface ProductPageProps {
   }>;
 }
 
+export async function generateMetadata({
+  params,
+}: ProductPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const product = await getProductByIdOrSlug(id);
+
+  if (!product) {
+    return {
+      title: "Spare Part Not Found",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const conditionLabel = product.condition === "used" ? "Pre-Owned" : "New";
+  const title = `${product.name} (${conditionLabel}) — ${product.brandName}`;
+  const description =
+    product.description?.trim().slice(0, 160) ||
+    `Buy ${product.name} (${conditionLabel}) by ${product.brandName} at HS Spare Parts. SKU: ${product.sku}.`;
+  const primaryImage = product.images?.[0]?.url || "/images/hs-logo.png";
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: `/products/${product.id}`,
+    },
+    openGraph: {
+      title,
+      description,
+      url: `https://www.hsspareparts.in/products/${product.id}`,
+      type: "website",
+      images: [{ url: primaryImage, alt: product.name }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [primaryImage],
+    },
+  };
+}
+
 export default async function ProductDetailPage({ params }: ProductPageProps) {
   const { id } = await params;
   const [product, currentUser] = await Promise.all([
@@ -45,8 +88,38 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         )
       : null;
 
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    sku: product.sku,
+    description: product.description || `${product.name} by ${product.brandName}`,
+    brand: {
+      "@type": "Brand",
+      name: product.brandName,
+    },
+    ...(product.images?.[0]?.url ? { image: [product.images[0].url] } : {}),
+    offers: {
+      "@type": "Offer",
+      url: `https://www.hsspareparts.in/products/${product.id}`,
+      priceCurrency: "INR",
+      price: (product.priceMinor / 100).toFixed(2),
+      availability: product.inStock
+        ? "https://schema.org/InStock"
+        : "https://schema.org/OutOfStock",
+      itemCondition:
+        product.condition === "used"
+          ? "https://schema.org/UsedCondition"
+          : "https://schema.org/NewCondition",
+    },
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+      />
       {/* Breadcrumb Navigation */}
       <nav aria-label="Breadcrumb" className="mb-6">
         <ol className="flex items-center space-x-2 text-xs text-gray-500">

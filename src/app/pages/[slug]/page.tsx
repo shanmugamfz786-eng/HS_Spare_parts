@@ -406,8 +406,16 @@ export async function generateMetadata({
     return { title: "Page Not Found — HS Spare Parts" };
   }
   return {
-    title: `${page.title} — HS Spare Parts`,
+    title: page.title,
     description: page.intro[0],
+    alternates: {
+      canonical: `/pages/${slug}`,
+    },
+    openGraph: {
+      title: `${page.title} | HS Spare Parts`,
+      description: page.intro[0],
+      url: `https://www.hsspareparts.in/pages/${slug}`,
+    },
   };
 }
 

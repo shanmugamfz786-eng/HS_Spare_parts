@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -34,6 +35,40 @@ const CATEGORY_BANNER_IMAGES: Record<string, string> = {
   "body-parts": "/images/body.jpg",
   accessories: "/images/accessories.jpg",
 };
+
+export async function generateMetadata({
+  params,
+}: CategoryPageProps): Promise<Metadata> {
+  const { categorySlug } = await params;
+  const canonicalSlug = resolveCanonicalCategorySlug(categorySlug);
+  const navMatch = NAVBAR_CATEGORIES.find(
+    (c) =>
+      c.slug.toLowerCase() === categorySlug.toLowerCase() ||
+      c.slug.toLowerCase() === canonicalSlug.toLowerCase()
+  );
+  const categoryName =
+    navMatch?.name ||
+    categorySlug
+      .split("-")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+
+  const title = `${categoryName} — Automotive Spare Parts`;
+  const description = `Browse ${categoryName} replacement spare parts for passenger cars in India at HS Spare Parts.`;
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: `/categories/${categorySlug}`,
+    },
+    openGraph: {
+      title,
+      description,
+      url: `https://www.hsspareparts.in/categories/${categorySlug}`,
+    },
+  };
+}
 
 export default async function CategoryPage({ params, searchParams }: CategoryPageProps) {
   const { categorySlug } = await params;

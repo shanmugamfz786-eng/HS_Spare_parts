@@ -6,14 +6,16 @@ import { RouteProgressBar } from "@/components/layout/route-progress-bar";
 import { getFooterBusinessInfo } from "@/features/admin/service";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.hsspareparts.in"),
   title: {
     template: "%s | HS Spare Parts",
     default: "HS Spare Parts — Right Part. Right Price. Guaranteed Fitment.",
   },
   description:
-    "Discover quality automotive spare parts for your car. Browse engine parts, suspension, steering, brakes, and more with vehicle fitment assistance.",
+    "Discover quality new and pre-owned automotive spare parts for your car in India. Browse engine parts, suspension, steering, brakes, and more.",
   keywords: [
     "automotive spare parts",
+    "used car spare parts India",
     "car parts online",
     "genuine auto spares India",
     "suspension and steering",
@@ -22,6 +24,31 @@ export const metadata: Metadata = {
     "OEM car spares",
   ],
   authors: [{ name: "HS Spare Parts" }],
+  alternates: {
+    canonical: "./",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_IN",
+    url: "https://www.hsspareparts.in",
+    siteName: "HS Spare Parts",
+    title: "HS Spare Parts — Right Part. Right Price.",
+    description:
+      "Discover quality new and pre-owned automotive spare parts for your car in India.",
+    images: [
+      {
+        url: "/images/hs-logo.png",
+        alt: "HS Spare Parts Logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HS Spare Parts — Right Part. Right Price.",
+    description:
+      "Discover quality new and pre-owned automotive spare parts for your car in India.",
+    images: ["/images/hs-logo.png"],
+  },
   robots: {
     index: true,
     follow: true,
@@ -42,9 +69,31 @@ export default async function RootLayout({
 }>) {
   const contactInfo = await getFooterBusinessInfo().catch(() => undefined);
 
+  const organizationJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "AutoPartsStore",
+    name: "HS SPARE PARTS",
+    url: "https://www.hsspareparts.in",
+    logo: "https://www.hsspareparts.in/images/hs-logo.png",
+    email: contactInfo?.supportEmail || "hsspareparts01@gmail.com",
+    telephone: contactInfo?.phoneDisplay || "9384333596",
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: "18/34E, N.No: 122, MGR Nagar, SIDCO (A), Sundarapuram",
+      addressLocality: "Coimbatore",
+      addressRegion: "Tamil Nadu",
+      postalCode: "641021",
+      addressCountry: "IN",
+    },
+  };
+
   return (
     <html lang="en" className="scroll-smooth">
       <body className="min-h-screen bg-[#F8F9FA] text-charcoal antialiased flex flex-col selection:bg-ember selection:text-paper">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
+        />
         <Suspense fallback={null}>
           <RouteProgressBar />
         </Suspense>
