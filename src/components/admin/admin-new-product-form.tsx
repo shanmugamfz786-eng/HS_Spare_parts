@@ -466,30 +466,75 @@ export function AdminNewProductForm({
                 3. Car Brand <span className="text-red-500">*</span>
               </label>
               <select
-                required
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
+                required={!isCustomBrand}
+                value={isCustomBrand ? "__custom__" : brand}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "__custom__") {
+                    setIsCustomBrand(true);
+                    setBrand("");
+                    setVehicleModel("");
+                  } else {
+                    setIsCustomBrand(false);
+                    setCustomBrand("");
+                    setBrand(val);
+                    setVehicleModel("");
+                  }
+                }}
                 className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
               >
                 <option value="">Select Brand</option>
-                {(brands ?? []).map((b) => (
-                  <option key={b.slug} value={b.name}>
-                    {b.name}
+                {Array.from(
+                  new Map(
+                    [
+                      ...(brands ?? []).map((b) => [b.name.toLowerCase(), b.name] as const),
+                      ...APPROVED_VEHICLE_MAKES.map((m) => [m.name.toLowerCase(), m.name] as const),
+                    ]
+                  ).values()
+                ).map((brandName) => (
+                  <option key={brandName} value={brandName}>
+                    {brandName}
                   </option>
                 ))}
+                <option value="__custom__">+ Other / Custom Brand</option>
               </select>
+              {isCustomBrand && (
+                <input
+                  type="text"
+                  required
+                  value={customBrand}
+                  onChange={(e) => setCustomBrand(e.target.value)}
+                  placeholder="Enter custom brand name"
+                  className="mt-2 w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+                />
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-gray-800 mb-1.5">
                 Car Model
               </label>
-              <input
-                type="text"
-                value={vehicleModel}
-                onChange={(e) => setVehicleModel(e.target.value)}
-                placeholder="e.g. Swift, Nexon, Creta"
-                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
-              />
+              {availableModels.length > 0 ? (
+                <select
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+                >
+                  <option value="">Select Model</option>
+                  {availableModels.map((m) => (
+                    <option key={m.slug} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  placeholder="e.g. Swift, Nexon, Creta"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+                />
+              )}
             </div>
           </div>
 
