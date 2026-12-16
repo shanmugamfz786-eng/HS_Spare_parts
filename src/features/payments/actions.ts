@@ -11,6 +11,7 @@ import {
 } from "./service";
 import {
   CashfreePaymentGatewayAdapter,
+  RazorpayPaymentGatewayAdapter,
   getActivePaymentGatewayAdapter,
   getPaymentGatewayMode,
   type PaymentGatewayMode,
@@ -28,9 +29,11 @@ export async function getPaymentGatewayConfigAction(): Promise<PaymentGatewayCon
     mode,
     env,
     label:
-      mode === "cashfree"
-        ? `Cashfree Secure Checkout (${env === "production" ? "Live" : "Sandbox"})`
-        : "Cashfree Demo Payment Gateway (Test Mode)",
+      mode === "razorpay"
+        ? `Razorpay Secure Checkout (${env === "production" ? "Live" : "Test"})`
+        : mode === "cashfree"
+          ? `Cashfree Secure Checkout (${env === "production" ? "Live" : "Sandbox"})`
+          : "Demo Payment Gateway (Test Mode)",
   };
 }
 
@@ -245,6 +248,79 @@ export async function verifyCashfreeReturnAction(input: {
         err instanceof Error
           ? err.message
           : "Could not verify Cashfree payment status.",
+    };
+  }
+}
+
+export async function verifyRazorpayPaymentAction(input: {
+  orderId: string;
+  razorpayOrderId: string;
+}): Promise<{ success: boolean; error?: string; paymentStatus?: string }> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Please sign in to verify payment." };
+    }
+
+    const order = await defaultDrizzlePaymentStore.findOrderById(input.orderId);
+    if (!order || (order.userId && order.userId !== user.id)) {
+      return { success: false, error: "Order not found or access denied." };
+    }
+
+    if (order.paymentStatus === "succeeded") {
+      return { success: true, paymentStatus: "succeeded" };
+    }
+
+    const adapter = new RazorpayPaymentGatewayAdapter();
+    const details = await adapter.fetchPaymentDetails(input.razorpayOrderId);
+
+    if (details.status === "succeeded") {
+      if (
+        details.amountMinor !== order.totalMinor ||
+        details.currency.toUpperCase() !== order.currency.toUpperCase()
+      ) {
+        return {
+          success: false,
+          error: "Payment amount or currency mismatch detected.",
+        };
+      }
+
+      const items = await defaultDrizzlePaymentStore.getOrderItems(order.id);
+      const reservations =
+        await defaultDrizzlePaymentStore.getActiveStockReservations(order.id);
+      const evtId = `rzp_return_${details.providerPaymentId}`;
+
+      await defaultDrizzlePaymentStore.commitPaymentSuccess({
+        orderId: order.id,
+        provider: "razorpay",
+        providerPaymentId: details.providerPaymentId,
+        amountMinor: details.amountMinor,
+        currency: details.currency,
+        idempotencyKey: evtId,
+        verifiedAt: details.verifiedAt || new Date(),
+        stockAction: reservations.length > 0 ? "commit" : "recommit",
+        orderItems: items,
+        webhookEvent: {
+          providerEventId: evtId,
+          eventType: "payment.succeeded",
+          payloadDigest: hashToken(`${evtId}:PAID`),
+        },
+        note: "Razorpay payment verified on checkout completion.",
+      });
+
+      revalidatePath("/account/orders");
+      revalidatePath(`/account/orders/${order.orderNumber}`);
+      revalidatePath("/admin/orders");
+    }
+
+    return { success: true, paymentStatus: details.status };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Could not verify Razorpay payment status.",
     };
   }
 }

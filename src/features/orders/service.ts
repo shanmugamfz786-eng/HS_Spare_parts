@@ -477,10 +477,16 @@ export function isOnlineOrderingEnabled(): boolean {
     return true;
   }
 
-  // Production: Mock payment or unconfigured payment strictly blocks order creation
-  const paymentProvider = process.env.PAYMENT_PROVIDER;
+  const paymentProvider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
   if (!paymentProvider || paymentProvider === "mock") {
     return false;
+  }
+
+  if (paymentProvider === "razorpay") {
+    return Boolean(
+      process.env.RAZORPAY_KEY_ID?.trim() &&
+        process.env.RAZORPAY_KEY_SECRET?.trim()
+    );
   }
 
   const hasPaymentKey = Boolean(process.env.PAYMENT_SECRET_KEY?.trim());

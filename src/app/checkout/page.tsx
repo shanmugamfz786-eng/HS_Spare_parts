@@ -24,6 +24,7 @@ import {
   getPaymentGatewayConfigAction,
   initiateCheckoutPaymentAction,
   verifyCashfreeReturnAction,
+  verifyRazorpayPaymentAction,
   type PaymentGatewayConfigDTO,
 } from "@/features/payments/actions";
 import type { CheckoutQuoteDTO } from "@/features/checkout/schemas";
@@ -252,6 +253,85 @@ export default function CheckoutPage() {
 
           if (payInit.data.mode === "cashfree" && payInit.data.checkoutUrl) {
             window.location.href = payInit.data.checkoutUrl;
+            return;
+          }
+
+          if (payInit.data.mode === "razorpay" && payInit.data.providerPaymentId) {
+            const razorpayKeyId = payInit.data.paymentSessionId;
+            if (!razorpayKeyId) {
+              setErrorMessage("Razorpay configuration is incomplete. Please contact support.");
+              return;
+            }
+
+            const scriptLoaded = await new Promise<boolean>((resolve) => {
+              const win = window as unknown as { Razorpay?: unknown };
+              if (win.Razorpay) {
+                resolve(true);
+                return;
+              }
+              const script = document.createElement("script");
+              script.src = "https://checkout.razorpay.com/v1/checkout.js";
+              script.async = true;
+              script.onload = () => resolve(true);
+              script.onerror = () => resolve(false);
+              document.body.appendChild(script);
+            });
+
+            const RazorpayCtor = (window as unknown as {
+              Razorpay?: new (options: Record<string, unknown>) => {
+                open: () => void;
+                on: (event: string, cb: () => void) => void;
+              };
+            }).Razorpay;
+
+            if (!scriptLoaded || !RazorpayCtor) {
+              setCreatedOrderRef(order.orderNumber);
+              setPaymentStatusLabel("Pending Payment");
+              setIsSuccess(true);
+              return;
+            }
+
+            const selectedAddr = addresses.find((a) => a.id === selectedAddressId);
+            const rzp = new RazorpayCtor({
+              key: razorpayKeyId,
+              amount: order.totalMinor,
+              currency: order.currency || "INR",
+              name: "HS Spare Parts",
+              description: `Order ${order.orderNumber}`,
+              order_id: payInit.data.providerPaymentId,
+              prefill: {
+                name: selectedAddr?.recipient || "",
+                contact: selectedAddr?.phone || "",
+              },
+              theme: { color: "#E85D04" },
+              handler: async (response: { razorpay_order_id?: string }) => {
+                const verified = await verifyRazorpayPaymentAction({
+                  orderId: order.id,
+                  razorpayOrderId:
+                    response?.razorpay_order_id || payInit.data!.providerPaymentId,
+                });
+                setCreatedOrderRef(order.orderNumber);
+                setPaymentStatusLabel(
+                  verified.success && verified.paymentStatus === "succeeded"
+                    ? "Paid"
+                    : "Pending Payment"
+                );
+                setIsSuccess(true);
+              },
+              modal: {
+                ondismiss: () => {
+                  setCreatedOrderRef(order.orderNumber);
+                  setPaymentStatusLabel("Pending Payment");
+                  setIsSuccess(true);
+                },
+              },
+            });
+            rzp.on("payment.failed", () => {
+              setCreatedOrderRef(order.orderNumber);
+              setPaymentStatusLabel("Pending Payment");
+              setIsSuccess(true);
+            });
+            rzp.open();
             return;
           }
 

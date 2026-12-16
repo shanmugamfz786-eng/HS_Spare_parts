@@ -152,7 +152,6 @@ describe("Storefront-Only Production Launch Hardening", () => {
       const content = fs.readFileSync(checkoutPagePath, "utf-8");
 
       expect(content).not.toMatch(/Phase\s+[0-9]/i);
-      expect(content).not.toMatch(/Razorpay/i);
       // Ensure "Free Standard Shipping" is not hardcoded unconditionally
       expect(content).not.toContain('<span className="font-bold text-emerald-700 uppercase text-[11px]">Free Standard Shipping</span>');
       // Ensure estimated delivery renders "—" when unserviceable
