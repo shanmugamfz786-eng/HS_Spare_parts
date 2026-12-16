@@ -657,7 +657,7 @@ export default function CheckoutPage() {
               ) : (
                 <>
                   <Lock className="w-4 h-4" />
-                  <span>Pay Now with Razorpay</span>
+                  <span>BUY NOW</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
