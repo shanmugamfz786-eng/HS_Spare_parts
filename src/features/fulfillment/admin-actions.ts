@@ -1,6 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { orders, orderStatusHistory } from "@/lib/db/schema/orders";
 import { getCurrentUser, getCurrentAdminUser, type SafeUser } from "@/features/auth/service";
 import {
   ROLES,
@@ -20,6 +24,7 @@ import {
 import {
   dispatchOrder,
   updateShipmentMilestoneStatus,
+  invalidateOrdersCache,
   defaultDrizzleFulfillmentStore,
   type FulfillmentStorageAdapter,
   type OrderFulfillmentRecord,
@@ -255,6 +260,95 @@ export async function updateShipmentStatusAction(
     return { success: true, data: { updated: true } };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to update shipment status.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
+    };
+  }
+}
+
+const directOrderStatusSchema = z.object({
+  orderId: z.string().uuid("Invalid order ID."),
+  status: z.enum([
+    "pending",
+    "confirmed",
+    "processing",
+    "packed",
+    "shipped",
+    "delivered",
+    "cancelled",
+    "returned",
+  ]),
+});
+
+export async function updateAdminOrderStatusAction(
+  rawInput: unknown
+): Promise<AdminActionResult<{ status: string }>> {
+  try {
+    await assertAdminFulfillmentAccess(PERMISSIONS.ORDERS_FULFILL);
+
+    const parsed = directOrderStatusSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.errors.map((e) => e.message).join(" "),
+      };
+    }
+
+    const db = getDb();
+    if (!db) {
+      return { success: false, error: "Database connection unavailable." };
+    }
+
+    const [existing] = await db
+      .select({
+        id: orders.id,
+        orderNumber: orders.orderNumber,
+        fulfillmentStatus: orders.fulfillmentStatus,
+      })
+      .from(orders)
+      .where(eq(orders.id, parsed.data.orderId))
+      .limit(1);
+
+    if (!existing) {
+      return { success: false, error: "Order not found." };
+    }
+
+    await db
+      .update(orders)
+      .set({
+        fulfillmentStatus: parsed.data.status,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, parsed.data.orderId));
+
+    try {
+      await db.insert(orderStatusHistory).values({
+        orderId: parsed.data.orderId,
+        oldStatus: existing.fulfillmentStatus,
+        newStatus: parsed.data.status,
+        note: `Order status updated to "${parsed.data.status}" by administrator.`,
+      });
+    } catch {
+      // Non-fatal history write
+    }
+
+    invalidateOrdersCache();
+
+    try {
+      revalidatePath("/admin/orders");
+      revalidatePath(`/admin/orders/${parsed.data.orderId}`);
+      revalidatePath("/admin");
+      revalidatePath("/account/orders");
+      revalidatePath(`/account/orders/${existing.orderNumber}`);
+    } catch {
+      // Ignored outside request lifecycle
+    }
+
+    return { success: true, data: { status: parsed.data.status } };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to update order status.";
     return {
       success: false,
       error: message,

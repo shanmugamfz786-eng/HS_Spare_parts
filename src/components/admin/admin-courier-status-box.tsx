@@ -12,8 +12,9 @@ import {
 import {
   recordManualDispatchAction,
   updateShipmentStatusAction,
+  updateAdminOrderStatusAction,
 } from "@/features/fulfillment/admin-actions";
-import type { ShipmentStatus } from "@/features/fulfillment/types";
+import type { OrderFulfillmentStatus, ShipmentStatus } from "@/features/fulfillment/types";
 
 interface ShipmentSummary {
   id: string;
@@ -25,18 +26,32 @@ interface ShipmentSummary {
 
 interface AdminCourierStatusBoxProps {
   orderId: string;
+  currentStatus: OrderFulfillmentStatus;
   isDispatchEligible: boolean;
   shipments: ShipmentSummary[];
 }
 
+const ORDER_STATUS_OPTIONS: Array<{ value: OrderFulfillmentStatus; label: string }> = [
+  { value: "confirmed", label: "Confirmed" },
+  { value: "processing", label: "Processing" },
+  { value: "packed", label: "Packed" },
+  { value: "shipped", label: "Shipped" },
+  { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "returned", label: "Returned" },
+];
+
 export function AdminCourierStatusBox({
   orderId,
+  currentStatus,
   isDispatchEligible,
   shipments,
 }: AdminCourierStatusBoxProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
+  const [selectedOrderStatus, setSelectedOrderStatus] =
+    useState<OrderFulfillmentStatus>(currentStatus);
   const [carrier, setCarrier] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
@@ -46,6 +61,31 @@ export function AdminCourierStatusBox({
   } | null>(null);
 
   const activeShipment = shipments[0] || null;
+
+  const handleOrderStatusChange = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateAdminOrderStatusAction({
+        orderId,
+        status: selectedOrderStatus,
+      });
+
+      if (!res.success) {
+        setFeedback({
+          type: "error",
+          message: res.error || "Failed to update order status.",
+        });
+        return;
+      }
+
+      setFeedback({
+        type: "success",
+        message: `Order status updated to "${selectedOrderStatus}". Customer's My Orders page will show this status.`,
+      });
+      router.refresh();
+    });
+  };
 
   const handleSaveCourier = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,14 +157,39 @@ export function AdminCourierStatusBox({
       <div className="flex items-center justify-between border-b border-gray-100 pb-3">
         <div className="flex items-center gap-2">
           <Truck className="w-4 h-4 text-ember" />
-          <h3 className="text-sm font-bold text-gray-900">Courier Status</h3>
+          <h3 className="text-sm font-bold text-gray-900">Order &amp; Courier Status</h3>
         </div>
-        {activeShipment && (
-          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-            {activeShipment.status.replace(/_/g, " ")}
-          </span>
-        )}
+        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          {(activeShipment?.status || selectedOrderStatus).replace(/_/g, " ")}
+        </span>
       </div>
+
+      {/* Simple Direct Order Status Selector */}
+      <form onSubmit={handleOrderStatusChange} className="space-y-2 pb-4 border-b border-gray-100 text-xs">
+        <label className="block font-bold text-gray-700">
+          Status (Shown on Customer My Orders)
+        </label>
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedOrderStatus}
+            onChange={(e) => setSelectedOrderStatus(e.target.value as OrderFulfillmentStatus)}
+            className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:border-ember font-semibold text-gray-900"
+          >
+            {ORDER_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={isPending}
+            className="btn-primary px-3.5 py-2 text-xs font-bold rounded-xl disabled:opacity-50"
+          >
+            {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Save"}
+          </button>
+        </div>
+      </form>
 
       {feedback && (
         <div

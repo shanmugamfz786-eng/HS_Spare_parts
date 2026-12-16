@@ -145,8 +145,19 @@ export default function CustomerOrdersPage() {
                         ? "Pending Payment"
                         : order.paymentStatus}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-700">
-                      {order.fulfillmentStatus}
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                        order.fulfillmentStatus === "delivered"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : order.fulfillmentStatus === "shipped"
+                          ? "bg-blue-50 text-blue-800 border-blue-200"
+                          : order.fulfillmentStatus === "cancelled" ||
+                            order.fulfillmentStatus === "returned"
+                          ? "bg-red-50 text-red-700 border-red-200"
+                          : "bg-orange-50 text-ember border-orange-200"
+                      }`}
+                    >
+                      {order.fulfillmentStatus.replace(/_/g, " ")}
                     </span>
                   </div>
 

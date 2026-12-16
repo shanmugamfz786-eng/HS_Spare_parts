@@ -348,6 +348,7 @@ export default async function AdminOrderDetailPage({ params }: AdminOrderDetailP
 
             <AdminCourierStatusBox
               orderId={order.id}
+              currentStatus={order.fulfillmentStatus}
               isDispatchEligible={order.isDispatchEligible}
               shipments={order.shipments}
             />

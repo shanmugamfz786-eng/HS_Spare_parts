@@ -11,6 +11,7 @@ import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac"
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
 import { VendorOrderDetailClient } from "@/components/vendor/vendor-order-detail-client";
+import { VendorOrderStatusBox } from "@/components/vendor/vendor-order-status-box";
 import { formatMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -128,6 +129,12 @@ export default async function VendorOrderDetailPage({
             </div>
           </div>
         </div>
+
+        {/* Order Status Selector */}
+        <VendorOrderStatusBox
+          orderId={customerOrder.orderId}
+          currentStatus={customerOrder.fulfillmentStatus}
+        />
 
         {/* Ordered Spare Parts Table */}
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
