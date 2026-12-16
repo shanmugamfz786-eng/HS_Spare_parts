@@ -180,6 +180,7 @@ export interface AdminOrderListItemDTO {
   paymentStatus: "pending" | "succeeded" | "failed" | "cancelled";
   fulfillmentStatus: OrderFulfillmentStatus;
   itemsCount: number;
+  productNames?: string[];
   createdAt: string;
   isDispatchEligible: boolean;
   productSource?: "admin" | "vendor" | "mixed";

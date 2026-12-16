@@ -119,10 +119,31 @@ export default function CustomerOrdersPage() {
                 className="rounded-2xl bg-white border border-gray-200/90 shadow-sm p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 hover:border-gray-300 hover:shadow-md transition-all"
               >
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-mono font-bold text-sm text-gray-900">{order.orderNumber}</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                      {order.paymentStatus === "pending" ? "Pending Payment" : order.paymentStatus}
+                  {order.itemNames && order.itemNames.length > 0 && (
+                    <h2 className="font-bold text-sm sm:text-base text-gray-900 leading-snug">
+                      {order.itemNames[0]}
+                      {order.itemNames.length > 1 && (
+                        <span className="text-xs font-semibold text-gray-500 ml-1.5">
+                          +{order.itemNames.length - 1} more
+                        </span>
+                      )}
+                    </h2>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono font-semibold text-xs text-gray-600">{order.orderNumber}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                        order.paymentStatus === "succeeded"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {order.paymentStatus === "succeeded"
+                        ? "Paid"
+                        : order.paymentStatus === "pending"
+                        ? "Pending Payment"
+                        : order.paymentStatus}
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-700">
                       {order.fulfillmentStatus}

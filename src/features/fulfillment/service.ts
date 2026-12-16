@@ -1084,9 +1084,47 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
           }
         }
 
+        const userIds = Array.from(
+          new Set(filtered.map((r) => r.userId).filter((uid): uid is string => Boolean(uid)))
+        );
+        const userById = new Map<string, { name: string | null; email: string; phone: string | null }>();
+        if (userIds.length > 0) {
+          try {
+            const userRows = await db
+              .select({
+                id: users.id,
+                name: users.name,
+                email: users.emailNormalized,
+                phone: users.phone,
+              })
+              .from(users)
+              .where(inArray(users.id, userIds));
+
+            for (const u of userRows) {
+              userById.set(u.id, { name: u.name, email: u.email, phone: u.phone });
+            }
+          } catch {
+            // Non-blocking fallback
+          }
+        }
+
         const result = filtered.map((r) => {
           const snap = (r.shippingAddressSnapshot || {}) as Record<string, unknown>;
-          const customerName = String(snap.fullName || r.guestEmail || "Guest Customer");
+          const userInfo = r.userId ? userById.get(r.userId) : undefined;
+          const customerName = String(
+            snap.recipient ||
+              snap.fullName ||
+              userInfo?.name ||
+              r.guestEmail ||
+              userInfo?.email ||
+              "Customer"
+          );
+          const customerEmail = r.guestEmail || userInfo?.email || null;
+          const customerPhone =
+            r.guestPhone ||
+            (snap.phone ? String(snap.phone) : null) ||
+            userInfo?.phone ||
+            null;
           const isEligible =
             r.paymentStatus === "succeeded" &&
             !["shipped", "delivered", "cancelled", "returned"].includes(r.fulfillmentStatus);
@@ -1113,13 +1151,14 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
             id: r.id,
             orderNumber: r.orderNumber,
             customerName,
-            customerEmail: r.guestEmail,
-            customerPhone: r.guestPhone,
+            customerEmail,
+            customerPhone,
             totalAmount: r.totalMinor / 100,
             currency: r.currency,
             paymentStatus: r.paymentStatus as "pending" | "succeeded" | "failed" | "cancelled",
             fulfillmentStatus: r.fulfillmentStatus as OrderFulfillmentStatus,
             itemsCount: r.items?.length || 1,
+            productNames: orderItemsList.map((item) => item.productNameSnapshot),
             createdAt: r.placedAt.toISOString(),
             isDispatchEligible: isEligible,
             productSource,
@@ -1172,25 +1211,54 @@ export const defaultDrizzleFulfillmentStore: DrizzleFulfillmentStorageAdapter = 
         if (!row) return null;
 
         const snap = (row.shippingAddressSnapshot || {}) as Record<string, unknown>;
+        let userInfo: { name: string | null; email: string; phone: string | null } | undefined;
+        if (row.userId) {
+          try {
+            const [u] = await db
+              .select({ name: users.name, email: users.emailNormalized, phone: users.phone })
+              .from(users)
+              .where(eq(users.id, row.userId))
+              .limit(1);
+            if (u) userInfo = u;
+          } catch {
+            // Non-blocking fallback
+          }
+        }
+
         const isEligible =
           row.paymentStatus === "succeeded" &&
           !["shipped", "delivered", "cancelled", "returned"].includes(row.fulfillmentStatus);
 
+        const resolvedName = String(
+          snap.recipient ||
+            snap.fullName ||
+            userInfo?.name ||
+            row.guestEmail ||
+            userInfo?.email ||
+            "Customer"
+        );
+        const resolvedPhone =
+          row.guestPhone ||
+          (snap.phone ? String(snap.phone) : null) ||
+          userInfo?.phone ||
+          null;
+        const resolvedEmail = row.guestEmail || userInfo?.email || null;
+
         return {
           id: row.id,
           orderNumber: row.orderNumber,
-          customerName: String(snap.fullName || row.guestEmail || "Guest Customer"),
-          customerEmail: row.guestEmail,
-          customerPhone: row.guestPhone,
+          customerName: resolvedName,
+          customerEmail: resolvedEmail,
+          customerPhone: resolvedPhone,
           shippingAddress: {
-            fullName: snap.fullName ? String(snap.fullName) : undefined,
-            phone: snap.phone ? String(snap.phone) : undefined,
-            line1: String(snap.line1 || ""),
-            line2: snap.line2 ? String(snap.line2) : null,
+            fullName: resolvedName,
+            phone: resolvedPhone || undefined,
+            line1: String(snap.addressLine1 || snap.line1 || ""),
+            line2: (snap.addressLine2 || snap.line2) ? String(snap.addressLine2 || snap.line2) : null,
             city: String(snap.city || ""),
-            state: String(snap.state || ""),
-            pincode: String(snap.pincode || ""),
-            country: snap.country ? String(snap.country) : "India",
+            state: String(snap.stateRegion || snap.state || ""),
+            pincode: String(snap.postalCode || snap.pincode || ""),
+            country: (snap.countryCode || snap.country) ? String(snap.countryCode || snap.country) : "India",
           },
           totalAmount: row.totalMinor / 100,
           subtotalAmount: row.subtotalMinor / 100,

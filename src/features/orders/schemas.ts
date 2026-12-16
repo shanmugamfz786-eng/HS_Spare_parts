@@ -49,6 +49,7 @@ export interface OrderSummaryDTO {
   paymentStatus: string;
   fulfillmentStatus: string;
   itemCount: number;
+  itemNames?: string[];
   totalMinor: number;
   currency: "INR";
 }

@@ -893,6 +893,7 @@ export async function getCustomerOrders(
     paymentStatus: o.paymentStatus,
     fulfillmentStatus: o.fulfillmentStatus,
     itemCount: o.items.length,
+    itemNames: o.items.map((item) => item.productNameSnapshot),
     totalMinor: o.totalMinor,
     currency: "INR",
   }));

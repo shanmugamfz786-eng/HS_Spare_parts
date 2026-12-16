@@ -396,10 +396,24 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                     const isPaid = ord.paymentStatus === "succeeded";
                     return (
                       <tr key={ord.id} className="hover:bg-gray-50/70 transition-colors">
-                        <td className="py-4 px-4 sm:px-6 font-mono font-bold text-gray-900">
+                        <td className="py-4 px-4 sm:px-6">
+                          {ord.productNames && ord.productNames.length > 0 && (
+                            <Link
+                              href={`/admin/orders/${ord.id}`}
+                              className="font-bold text-gray-900 hover:text-ember transition-colors block max-w-[220px] truncate"
+                              title={ord.productNames.join(", ")}
+                            >
+                              {ord.productNames[0]}
+                              {ord.productNames.length > 1 && (
+                                <span className="text-[10px] font-semibold text-gray-500 ml-1">
+                                  +{ord.productNames.length - 1}
+                                </span>
+                              )}
+                            </Link>
+                          )}
                           <Link
                             href={`/admin/orders/${ord.id}`}
-                            className="hover:text-ember transition-colors"
+                            className="font-mono font-semibold text-[11px] text-gray-500 hover:text-ember transition-colors"
                           >
                             {ord.orderNumber}
                           </Link>
@@ -413,6 +427,11 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                         </td>
                         <td className="py-4 px-4">
                           <div className="font-semibold text-gray-900">{ord.customerName}</div>
+                          {ord.customerPhone && (
+                            <div className="text-[11px] text-gray-600 font-mono">
+                              {ord.customerPhone}
+                            </div>
+                          )}
                           {ord.customerEmail && (
                             <div className="text-[11px] text-gray-400 font-mono truncate max-w-[170px]">
                               {ord.customerEmail}
