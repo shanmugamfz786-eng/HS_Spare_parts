@@ -15,6 +15,7 @@ import {
   BadgeCheck,
   Wrench,
   AlertTriangle,
+  AlertCircle,
   Trash2,
 } from "lucide-react";
 import {
@@ -57,18 +58,30 @@ export function VendorProductsClient({
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [stockFilter, setStockFilter] = useState<"all" | "out_of_stock">("all");
 
-  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+  const [productToDelete, setProductToDelete] = useState<VendorProductItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const handleDeleteProduct = async (productId: string, productName: string) => {
-    if (!window.confirm(`Delete "${productName}"? This cannot be undone.`)) return;
-    setDeletingProductId(productId);
-    const res = await deleteVendorProductAction(productId);
-    setDeletingProductId(null);
-    if (!res.success) {
-      alert(res.error || "Failed to delete product.");
-      return;
+  const handleConfirmDelete = async () => {
+    if (!productToDelete) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await deleteVendorProductAction(productToDelete.productId);
+      if (!res.success) {
+        setDeleteError(res.error || "Failed to delete product.");
+        setIsDeleting(false);
+        return;
+      }
+      const deletedName = productToDelete.productName;
+      setProductToDelete(null);
+      setIsDeleting(false);
+      setFeedback({ type: "success", message: `Product "${deletedName}" deleted successfully.` });
+      router.refresh();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete product.");
+      setIsDeleting(false);
     }
-    window.location.reload();
   };
 
   // Quick Price & Stock Edit Modal
@@ -379,9 +392,11 @@ export function VendorProductsClient({
                           </Link>
                           <button
                             type="button"
-                            disabled={deletingProductId === m.productId}
-                            onClick={() => handleDeleteProduct(m.productId, m.productName)}
-                            className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setProductToDelete(m);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Delete</span>
@@ -462,6 +477,82 @@ export function VendorProductsClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal (Matches Admin Products Modal) */}
+      {productToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-gray-200 p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center text-red-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-gray-900 leading-tight">
+                  Delete Spare Part?
+                </h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-gray-800">&ldquo;{productToDelete.productName}&rdquo;</strong>?
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs space-y-1 text-gray-600">
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">SKU:</span>
+                <span className="font-mono text-gray-900">{productToDelete.productSku}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">Condition:</span>
+                <span className="font-bold text-gray-900 uppercase">{productToDelete.condition}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold text-gray-500">Price:</span>
+                <span className="font-bold text-gray-900">
+                  {productToDelete.vendorPriceMinor != null
+                    ? formatMoney(productToDelete.vendorPriceMinor)
+                    : "—"}
+                </span>
+              </div>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  setProductToDelete(null);
+                  setDeleteError(null);
+                }}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isDeleting ? "Deleting..." : "Delete Permanently"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, Trash2, Edit3, Star, Loader2, MapPin } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Edit3, Star, Loader2, MapPin, AlertTriangle, AlertCircle } from "lucide-react";
 import {
   getCustomerAddressesAction,
   createCustomerAddressAction,
@@ -26,6 +26,8 @@ export default function AddressesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingAddress, setEditingAddress] = useState<CustomerAddressDTO | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [addressToDeleteId, setAddressToDeleteId] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   // Form State
   const [recipient, setRecipient] = useState("");
@@ -130,25 +132,34 @@ export default function AddressesPage() {
   };
 
   const handleDelete = (addressId: string) => {
-    if (confirm("Are you sure you want to delete this address?")) {
-      startTransition(async () => {
-        const res = await deleteCustomerAddressAction({ addressId });
-        if (res.success && res.data) {
-          setAddresses(res.data);
-        } else if (res.error) {
-          alert(res.error);
-        }
-      });
-    }
+    setPageError(null);
+    setAddressToDeleteId(addressId);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!addressToDeleteId) return;
+    const targetId = addressToDeleteId;
+    setPageError(null);
+    startTransition(async () => {
+      const res = await deleteCustomerAddressAction({ addressId: targetId });
+      if (res.success && res.data) {
+        setAddresses(res.data);
+        setAddressToDeleteId(null);
+      } else {
+        setPageError(res.error || "Failed to delete address.");
+        setAddressToDeleteId(null);
+      }
+    });
   };
 
   const handleSetDefault = (addressId: string) => {
+    setPageError(null);
     startTransition(async () => {
       const res = await setDefaultCustomerAddressAction({ addressId });
       if (res.success && res.data) {
         setAddresses(res.data);
       } else if (res.error) {
-        alert(res.error);
+        setPageError(res.error);
       }
     });
   };
@@ -178,6 +189,13 @@ export default function AddressesPage() {
           <span>Add New Address</span>
         </button>
       </div>
+
+      {pageError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{pageError}</span>
+        </div>
+      )}
 
       {isLoading && (
         <div className="py-20 text-center">
@@ -420,6 +438,50 @@ export default function AddressesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {addressToDeleteId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-sm w-full border border-gray-200 p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center text-red-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-gray-900 leading-tight">
+                  Delete Address?
+                </h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Are you sure you want to delete this delivery address? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => setAddressToDeleteId(null)}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isPending ? "Deleting..." : "Delete"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
