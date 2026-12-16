@@ -243,11 +243,7 @@ export function AdminBrandsClient({
   const searchParams = useSearchParams();
 
   const filteredInitialBrands = useMemo(() => {
-    return initialBrands.filter(
-      (b) =>
-        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
-        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
-    );
+    return initialBrands;
   }, [initialBrands]);
 
   const [brands, setBrands] = useState<AdminBrandItem[]>(filteredInitialBrands);

@@ -3365,8 +3365,19 @@ export async function getAdminBrands(
           storageKey: extractCloudinaryStorageKey(b.logoUrl),
         }));
 
+        const NON_INDIAN_BRANDS = new Set([
+          "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+          "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+          "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+          "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia"
+        ]);
+
         const missingMasters = masterBrands.filter(
-          (m) => !existingSlugs.has(m.slug.toLowerCase()) && !existingNames.has(m.name.toLowerCase())
+          (m) =>
+            !existingSlugs.has(m.slug.toLowerCase()) &&
+            !existingNames.has(m.name.toLowerCase()) &&
+            !NON_INDIAN_BRANDS.has(m.slug.toLowerCase()) &&
+            !NON_INDIAN_BRANDS.has(m.name.toLowerCase())
         );
 
         result = [...dbBrands, ...missingMasters].sort((a, b) => a.name.localeCompare(b.name));
@@ -3405,18 +3416,6 @@ export async function getAdminBrands(
       // non-fatal
     }
   }
-
-  // Strictly filter to Indian brands
-  const NON_INDIAN_BRANDS = new Set([
-    "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
-    "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
-    "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
-    "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia"
-  ]);
-
-  result = result.filter(
-    (b) => !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) && !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
-  );
 
   if (!userOverride) setAdminCache(cacheKey, result);
   return result;
@@ -3472,7 +3471,41 @@ export async function createAdminBrand(
             logoUrl: input.logoUrl?.trim() || null,
             status: "active",
           })
+          .onConflictDoUpdate({
+            target: brands.slug,
+            set: {
+              name: cleanName,
+              status: "active",
+              ...(input.logoUrl?.trim() ? { logoUrl: input.logoUrl.trim() } : {}),
+            },
+          })
           .returning();
+
+        // Ensure re-created brand slug is removed from deleted_brand_slugs if previously deleted
+        try {
+          const existingDeleted = await db
+            .select({ value: siteSettings.value })
+            .from(siteSettings)
+            .where(eq(siteSettings.key, "deleted_brand_slugs"))
+            .limit(1);
+
+          if (Array.isArray(existingDeleted[0]?.value)) {
+            const currentDeleted = existingDeleted[0].value as string[];
+            const nextDeleted = currentDeleted.filter(
+              (s) =>
+                s.toLowerCase() !== cleanSlug.toLowerCase() &&
+                s.toLowerCase() !== cleanName.toLowerCase()
+            );
+            if (nextDeleted.length !== currentDeleted.length) {
+              await db
+                .update(siteSettings)
+                .set({ value: nextDeleted })
+                .where(eq(siteSettings.key, "deleted_brand_slugs"));
+            }
+          }
+        } catch {
+          // non-fatal
+        }
 
         if (created) {
           invalidateAdminCache("brands");

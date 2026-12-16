@@ -416,7 +416,10 @@ export async function updateAdminCategoryImageAction(
     const result = await updateAdminCategoryImage(parsed.data);
 
     revalidatePath("/admin/categories");
+    revalidateTag("storefront-brands");
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
     revalidatePath("/categories");
     revalidatePath("/");
 
@@ -438,7 +441,10 @@ export async function createAdminCategoryAction(
     const result = await createAdminCategory(input);
 
     revalidatePath("/admin/categories");
+    revalidateTag("storefront-brands");
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
     revalidatePath("/categories");
     revalidatePath("/");
 
@@ -565,7 +571,10 @@ export async function updateAdminBrandLogoAction(
 
     const result = await updateAdminBrandLogo(parsed.data);
 
+    revalidateTag("storefront-brands");
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
     revalidatePath("/");
 
     return { success: true, data: result };
@@ -585,7 +594,10 @@ export async function createAdminBrandAction(
   try {
     const result = await createAdminBrand(input);
 
+    revalidateTag("storefront-brands");
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
     revalidatePath("/");
 
     return { success: true, data: result };
@@ -605,7 +617,10 @@ export async function deleteAdminBrandAction(
   try {
     const result = await deleteAdminBrand(brandIdOrSlug);
 
+    revalidateTag("storefront-brands");
     revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
     revalidatePath("/categories");
     revalidatePath("/");
 

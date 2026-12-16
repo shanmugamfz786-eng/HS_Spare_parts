@@ -6,13 +6,6 @@ import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { getAdminProductById, getAdminBrands, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
 import { AdminEditProductForm } from "@/components/admin/admin-edit-product-form";
 
-const NON_INDIAN_BRANDS = new Set([
-  "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
-  "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
-  "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
-  "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia",
-]);
-
 export const metadata = {
   title: "Edit Product — Admin Console — HS Spare Parts",
   description: "Modify spare part specifications, condition disclosures, and image gallery.",
@@ -53,12 +46,7 @@ export default async function AdminEditProductPage({ params }: AdminEditProductP
   }
 
   const activeBrands = adminBrands
-    .filter(
-      (b) =>
-        b.status === "active" &&
-        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
-        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
-    )
+    .filter((b) => b.status === "active")
     .map((b) => ({ name: b.name, slug: b.slug }));
 
   return (
