@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { orders, orderItems } from "@/lib/db/schema/orders";
+import { users } from "@/lib/db/schema/auth";
 import { vendors } from "@/lib/db/schema/vendors";
 import { vendorProducts } from "@/lib/db/schema/vendor-products";
 import {
@@ -545,6 +546,7 @@ export async function listVendorCustomerOrders(
         unitPriceMinor: orderItems.unitPriceMinor,
         lineTotalMinor: orderItems.lineTotalMinor,
         orderNumber: orders.orderNumber,
+        userId: orders.userId,
         guestEmail: orders.guestEmail,
         guestPhone: orders.guestPhone,
         paymentStatus: orders.paymentStatus,
@@ -555,11 +557,39 @@ export async function listVendorCustomerOrders(
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
-      .where(inArray(orderItems.productId, vendorProductIds))
+      .where(
+        and(
+          inArray(orderItems.productId, vendorProductIds),
+          eq(orders.paymentStatus, "succeeded")
+        )
+      )
       .orderBy(desc(orders.placedAt));
 
     if (matchedItems.length === 0) {
       return [];
+    }
+
+    const customerUserIds = Array.from(
+      new Set(matchedItems.map((m) => m.userId).filter((uid): uid is string => Boolean(uid)))
+    );
+    const userById = new Map<string, { name: string | null; email: string; phone: string | null }>();
+    if (customerUserIds.length > 0) {
+      try {
+        const userRows = await db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.emailNormalized,
+            phone: users.phone,
+          })
+          .from(users)
+          .where(inArray(users.id, customerUserIds));
+        for (const u of userRows) {
+          userById.set(u.id, { name: u.name, email: u.email, phone: u.phone });
+        }
+      } catch {
+        // Non-blocking fallback
+      }
     }
 
     const orderIds = Array.from(new Set(matchedItems.map((m) => m.orderId)));
@@ -583,17 +613,32 @@ export async function listVendorCustomerOrders(
       if (!existing) {
         const snap = (row.shippingAddressSnapshot || {}) as Record<string, unknown>;
         const so = sellerOrderByOrderId.get(row.orderId);
+        const userInfo = row.userId ? userById.get(row.userId) : undefined;
+        const resolvedName = String(
+          snap.recipient ||
+            snap.fullName ||
+            userInfo?.name ||
+            row.guestEmail ||
+            userInfo?.email ||
+            "Customer"
+        );
+        const resolvedEmail = row.guestEmail ?? userInfo?.email ?? null;
+        const resolvedPhone =
+          (snap.phone ? String(snap.phone) : null) ||
+          row.guestPhone ||
+          userInfo?.phone ||
+          null;
         existing = {
           orderId: row.orderId,
           orderNumber: row.orderNumber,
           sellerOrderId: so?.id ?? null,
           sellerOrderNumber: so?.sellerOrderNumber ?? null,
-          customerName: String(snap.fullName || row.guestEmail || "Customer"),
-          customerEmail: row.guestEmail ?? null,
-          customerPhone: (snap.phone ? String(snap.phone) : null) || row.guestPhone || null,
+          customerName: resolvedName,
+          customerEmail: resolvedEmail,
+          customerPhone: resolvedPhone,
           shippingCity: snap.city ? String(snap.city) : null,
-          shippingState: snap.state ? String(snap.state) : null,
-          shippingPincode: snap.pincode ? String(snap.pincode) : null,
+          shippingState: (snap.stateRegion || snap.state) ? String(snap.stateRegion || snap.state) : null,
+          shippingPincode: (snap.postalCode || snap.pincode) ? String(snap.postalCode || snap.pincode) : null,
           paymentStatus: row.paymentStatus,
           fulfillmentStatus: so?.fulfillmentStatus ?? row.fulfillmentStatus,
           carrier: so?.carrier ?? null,
@@ -675,17 +720,46 @@ export async function getVendorCustomerOrderDetail(
     const snap = (ord.shippingAddressSnapshot || {}) as Record<string, unknown>;
     const subtotalMinor = vendorItems.reduce((sum, item) => sum + item.lineTotalMinor, 0);
 
+    let userInfo: { name: string | null; email: string; phone: string | null } | undefined;
+    if (ord.userId) {
+      try {
+        const [u] = await db
+          .select({ name: users.name, email: users.emailNormalized, phone: users.phone })
+          .from(users)
+          .where(eq(users.id, ord.userId))
+          .limit(1);
+        if (u) userInfo = u;
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+
+    const resolvedName = String(
+      snap.recipient ||
+        snap.fullName ||
+        userInfo?.name ||
+        ord.guestEmail ||
+        userInfo?.email ||
+        "Customer"
+    );
+    const resolvedEmail = ord.guestEmail ?? userInfo?.email ?? null;
+    const resolvedPhone =
+      (snap.phone ? String(snap.phone) : null) ||
+      ord.guestPhone ||
+      userInfo?.phone ||
+      null;
+
     return {
       orderId: ord.id,
       orderNumber: ord.orderNumber,
       sellerOrderId: so?.id ?? null,
       sellerOrderNumber: so?.sellerOrderNumber ?? null,
-      customerName: String(snap.fullName || ord.guestEmail || "Customer"),
-      customerEmail: ord.guestEmail ?? null,
-      customerPhone: (snap.phone ? String(snap.phone) : null) || ord.guestPhone || null,
+      customerName: resolvedName,
+      customerEmail: resolvedEmail,
+      customerPhone: resolvedPhone,
       shippingCity: snap.city ? String(snap.city) : null,
-      shippingState: snap.state ? String(snap.state) : null,
-      shippingPincode: snap.pincode ? String(snap.pincode) : null,
+      shippingState: (snap.stateRegion || snap.state) ? String(snap.stateRegion || snap.state) : null,
+      shippingPincode: (snap.postalCode || snap.pincode) ? String(snap.postalCode || snap.pincode) : null,
       paymentStatus: ord.paymentStatus,
       fulfillmentStatus: so?.fulfillmentStatus ?? ord.fulfillmentStatus,
       carrier: so?.carrier ?? null,
@@ -704,14 +778,14 @@ export async function getVendorCustomerOrderDetail(
       })),
       placedAt: ord.placedAt.toISOString(),
       shippingAddress: {
-        fullName: String(snap.fullName || ord.guestEmail || "Customer"),
-        phone: (snap.phone ? String(snap.phone) : null) || ord.guestPhone || null,
-        line1: String(snap.line1 || ""),
-        line2: snap.line2 ? String(snap.line2) : null,
+        fullName: resolvedName,
+        phone: resolvedPhone,
+        line1: String(snap.addressLine1 || snap.line1 || ""),
+        line2: (snap.addressLine2 || snap.line2) ? String(snap.addressLine2 || snap.line2) : null,
         city: String(snap.city || ""),
-        state: String(snap.state || ""),
-        pincode: String(snap.pincode || ""),
-        country: String(snap.country || "India"),
+        state: String(snap.stateRegion || snap.state || ""),
+        pincode: String(snap.postalCode || snap.pincode || ""),
+        country: (snap.countryCode || snap.country) ? String(snap.countryCode || snap.country) : "India",
       },
     };
   } catch (err) {

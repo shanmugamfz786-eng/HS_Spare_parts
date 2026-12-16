@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -82,7 +83,27 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
       resolveCanonicalCategorySlug(c.slug).toLowerCase() === canonicalSlug.toLowerCase()
   );
 
-  const adminCats = await getAdminCategories(null, { allowPublic: true });
+  const searchKey = JSON.stringify({
+    ...resolvedSearchParams,
+    category: canonicalSlug === "stock-clearance" ? undefined : categorySlug,
+  });
+
+  const [adminCats, result] = await Promise.all([
+    unstable_cache(
+      async () => getAdminCategories(null, { allowPublic: true }),
+      ["storefront-categories"],
+      { revalidate: 60, tags: ["storefront-catalogue"] }
+    )(),
+    unstable_cache(
+      async () =>
+        searchProducts({
+          ...resolvedSearchParams,
+          category: canonicalSlug === "stock-clearance" ? undefined : categorySlug,
+        }),
+      ["category-products", categorySlug, searchKey],
+      { revalidate: 60, tags: ["storefront-catalogue"] }
+    )(),
+  ]);
   const match = adminCats.find(
     (c) =>
       c.slug.toLowerCase() === categorySlug.toLowerCase() ||
@@ -119,13 +140,6 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   } else if (!category) {
     notFound();
   }
-
-  // Query catalogue for this category with any active filters
-  // Stock Clearance shows all active spare parts
-  const result = await searchProducts({
-    ...resolvedSearchParams,
-    category: canonicalSlug === "stock-clearance" ? undefined : categorySlug,
-  });
 
   const basePath = `/categories/${categorySlug}`;
 

@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NAVBAR_CATEGORIES, resolveCanonicalCategorySlug } from "@/lib/constants/navigation";
@@ -30,7 +31,29 @@ export default async function SubCategoryPage({ params, searchParams }: SubCateg
     (c) => c.slug.toLowerCase() === categorySlug.toLowerCase() || c.slug.toLowerCase() === canonicalSlug.toLowerCase()
   );
 
-  const adminCats = await getAdminCategories(null, { allowPublic: true });
+  const searchKey = JSON.stringify({
+    ...resolvedSearchParams,
+    category: categorySlug,
+    subcategory: subSlug,
+  });
+
+  const [adminCats, result] = await Promise.all([
+    unstable_cache(
+      async () => getAdminCategories(null, { allowPublic: true }),
+      ["storefront-categories"],
+      { revalidate: 60, tags: ["storefront-catalogue"] }
+    )(),
+    unstable_cache(
+      async () =>
+        searchProducts({
+          ...resolvedSearchParams,
+          category: categorySlug,
+          subcategory: subSlug,
+        }),
+      ["subcategory-products", categorySlug, subSlug, searchKey],
+      { revalidate: 60, tags: ["storefront-catalogue"] }
+    )(),
+  ]);
   const match = adminCats.find(
     (c) =>
       c.slug.toLowerCase() === categorySlug.toLowerCase() ||
@@ -62,12 +85,6 @@ export default async function SubCategoryPage({ params, searchParams }: SubCateg
   if (!subcategory) {
     notFound();
   }
-
-  const result = await searchProducts({
-    ...resolvedSearchParams,
-    category: categorySlug,
-    subcategory: subSlug,
-  });
 
   const basePath = `/categories/${categorySlug}/${subSlug}`;
 
