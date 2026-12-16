@@ -538,27 +538,58 @@ export function AdminEditProductForm({
             />
           </div>
 
-          {/* 2. Category */}
-          <div>
-            <label className="block text-xs font-bold text-gray-800 mb-1.5">
-              2. Category <span className="text-red-500">*</span>
-            </label>
-            <select
-              required
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                setSubcategoryId("");
-              }}
-              className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
-            >
-              <option value="">Select Category</option>
-              {(categories ?? []).map((cat) => (
-                <option key={cat.id} value={cat.slug}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
+          {/* 2. Category & Subcategory */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1.5">
+                2. Category <span className="text-red-500">*</span>
+              </label>
+              <select
+                required
+                value={category}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+              >
+                <option value="">Select Category</option>
+                {(categories ?? []).map((cat) => (
+                  <option key={cat.id} value={cat.slug}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1.5">
+                Subcategory
+              </label>
+              {availableSubcategories.length > 0 ? (
+                <select
+                  value={subcategoryId}
+                  onChange={(e) => {
+                    setIsCustomSubcategory(false);
+                    setCustomSubcategory("");
+                    setSubcategoryId(e.target.value);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+                >
+                  <option value="">Select Subcategory</option>
+                  {availableSubcategories.map((sub) => (
+                    <option key={sub.slug} value={sub.slug}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={subcategoryId}
+                  onChange={(e) => setSubcategoryId(e.target.value)}
+                  placeholder="Optional subcategory"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
+                />
+              )}
+            </div>
           </div>
 
           {/* 3. Car Brand & Model */}
