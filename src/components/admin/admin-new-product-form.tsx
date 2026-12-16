@@ -503,13 +503,9 @@ export function AdminNewProductForm({
                 className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50/70 focus:bg-white focus:outline-none focus:border-ember"
               >
                 <option value="">Select Brand</option>
-                {Array.from(
-                  new Map(
-                    [
-                      ...(brands ?? []).map((b) => [b.name.toLowerCase(), b.name] as const),
-                      ...APPROVED_VEHICLE_MAKES.map((m) => [m.name.toLowerCase(), m.name] as const),
-                    ]
-                  ).values()
+                {(brands && brands.length > 0
+                  ? brands.map((b) => b.name)
+                  : APPROVED_VEHICLE_MAKES.map((m) => m.name)
                 ).map((brandName) => (
                   <option key={brandName} value={brandName}>
                     {brandName}

@@ -1,5 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductByIdOrSlug } from "@/server/catalogue/catalogue-service";
@@ -68,18 +69,29 @@ export async function generateMetadata({
 
 export default async function ProductDetailPage({ params }: ProductPageProps) {
   const { id } = await params;
-  const [product, currentUser] = await Promise.all([
-    getProductByIdOrSlug(id),
+  const getCachedProductDetail = unstable_cache(
+    async () => {
+      const prod = await getProductByIdOrSlug(id);
+      if (!prod) return null;
+      const offers = prod.isDemo
+        ? []
+        : await getApprovedSellerOffersForProduct(prod.id);
+      return { product: prod, sellerOffers: offers };
+    },
+    ["product-detail", id],
+    { revalidate: 60, tags: ["storefront-catalogue"] }
+  );
+
+  const [detail, currentUser] = await Promise.all([
+    getCachedProductDetail(),
     getCurrentUser(),
   ]);
 
-  if (!product) {
+  if (!detail) {
     notFound();
   }
 
-  const sellerOffers = product.isDemo
-    ? []
-    : await getApprovedSellerOffersForProduct(product.id);
+  const { product, sellerOffers } = detail;
 
   const savingsPercent =
     product.compareAtPriceMinor && product.compareAtPriceMinor > product.priceMinor

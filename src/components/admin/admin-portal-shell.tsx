@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import type { SafeUser } from "@/features/auth/service";
 import { AdminSidebar } from "./admin-sidebar";
 import { AdminHeader } from "./admin-header";
+import { AdminPushToggle } from "./admin-push-toggle";
 
 interface AdminPortalShellProps {
   user: SafeUser | null;
@@ -77,6 +78,7 @@ export function AdminPortalShell({ user, children }: AdminPortalShellProps) {
               </div>
             </div>
           )}
+          {user && <AdminPushToggle />}
           {children}
         </main>
 

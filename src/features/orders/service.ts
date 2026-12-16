@@ -871,13 +871,13 @@ export async function getCustomerOrders(
   const [countResult] = await db
     .select({ count: sql<number>`count(*)` })
     .from(orders)
-    .where(eq(orders.userId, customerId));
+    .where(and(eq(orders.userId, customerId), eq(orders.paymentStatus, "succeeded")));
 
   const total = Number(countResult?.count ?? 0);
   const totalPages = Math.ceil(total / safeLimit);
 
   const orderRows = await db.query.orders.findMany({
-    where: eq(orders.userId, customerId),
+    where: and(eq(orders.userId, customerId), eq(orders.paymentStatus, "succeeded")),
     orderBy: desc(orders.placedAt),
     limit: safeLimit,
     offset,

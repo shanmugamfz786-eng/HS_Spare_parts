@@ -588,10 +588,15 @@ export function AdminEditProductForm({
                 <option value="">Select Brand</option>
                 {Array.from(
                   new Map(
-                    [
-                      ...(brands ?? []).map((b) => [b.name.toLowerCase(), b.name] as const),
-                      ...APPROVED_VEHICLE_MAKES.map((m) => [m.name.toLowerCase(), m.name] as const),
-                    ]
+                    (brands && brands.length > 0
+                      ? [
+                          ...brands.map((b) => [b.name.toLowerCase(), b.name] as const),
+                          ...(initialProduct.brandName &&
+                          initialProduct.brandName !== "Unknown Brand"
+                            ? [[initialProduct.brandName.toLowerCase(), initialProduct.brandName] as const]
+                            : []),
+                        ]
+                      : APPROVED_VEHICLE_MAKES.map((m) => [m.name.toLowerCase(), m.name] as const))
                   ).values()
                 ).map((brandName) => (
                   <option key={brandName} value={brandName}>

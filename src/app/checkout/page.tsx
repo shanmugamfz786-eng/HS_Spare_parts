@@ -310,26 +310,27 @@ export default function CheckoutPage() {
                   razorpayOrderId:
                     response?.razorpay_order_id || payInit.data!.providerPaymentId,
                 });
-                setCreatedOrderRef(order.orderNumber);
-                setPaymentStatusLabel(
-                  verified.success && verified.paymentStatus === "succeeded"
-                    ? "Paid"
-                    : "Pending Payment"
-                );
-                setIsSuccess(true);
+                if (verified.success && verified.paymentStatus === "succeeded") {
+                  setCreatedOrderRef(order.orderNumber);
+                  setPaymentStatusLabel("Paid");
+                  setIsSuccess(true);
+                } else {
+                  setErrorMessage(
+                    verified.error ||
+                      "Payment could not be verified yet. If money was debited, please check My Orders shortly."
+                  );
+                }
               },
               modal: {
                 ondismiss: () => {
-                  setCreatedOrderRef(order.orderNumber);
-                  setPaymentStatusLabel("Pending Payment");
-                  setIsSuccess(true);
+                  setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`);
+                  setErrorMessage("Payment was cancelled. Your order has not been placed.");
                 },
               },
             });
             rzp.on("payment.failed", () => {
-              setCreatedOrderRef(order.orderNumber);
-              setPaymentStatusLabel("Pending Payment");
-              setIsSuccess(true);
+              setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`);
+              setErrorMessage("Payment failed or was cancelled. Please try again.");
             });
             rzp.open();
             return;

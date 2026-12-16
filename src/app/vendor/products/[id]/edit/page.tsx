@@ -64,8 +64,20 @@ export default async function VendorEditProductPage({
     notFound();
   }
 
+  const NON_INDIAN_BRANDS = new Set([
+    "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+    "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+    "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+    "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia",
+  ]);
+
   const activeBrands = adminBrands
-    .filter((b) => b.status === "active")
+    .filter(
+      (b) =>
+        b.status === "active" &&
+        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
+        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
+    )
     .map((b) => ({ name: b.name, slug: b.slug }));
 
   return (

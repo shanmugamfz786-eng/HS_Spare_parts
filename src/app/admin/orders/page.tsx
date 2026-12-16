@@ -61,7 +61,8 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
   let errorMsg: string | null = null;
 
   try {
-    allOrders = await defaultDrizzleFulfillmentStore.getAdminOrders({ status: "all" });
+    const rawOrders = await defaultDrizzleFulfillmentStore.getAdminOrders({ status: "all" });
+    allOrders = rawOrders.filter((o) => o.paymentStatus === "succeeded");
   } catch (err: unknown) {
     errorMsg = err instanceof Error ? err.message : "Failed to load orders.";
   }

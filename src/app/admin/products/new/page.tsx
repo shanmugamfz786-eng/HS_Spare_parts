@@ -3,8 +3,14 @@ import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { AdminNewProductForm } from "@/components/admin/admin-new-product-form";
-import { getAdminCategories, getBrandCarModels } from "@/features/admin/service";
-import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
+import { getAdminBrands, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
+
+const NON_INDIAN_BRANDS = new Set([
+  "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+  "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+  "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+  "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia",
+]);
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +35,25 @@ export default async function AdminNewProductPage() {
     return <AdminAccessDenied />;
   }
 
-  const [categories, storefrontBrands, brandCarModels] = await Promise.all([
+  const [categories, adminBrands, brandCarModels] = await Promise.all([
     getAdminCategories(),
-    getStorefrontBrands(),
+    getAdminBrands(),
     getBrandCarModels({ allowPublic: true }),
   ]);
+
+  const activeBrands = adminBrands
+    .filter(
+      (b) =>
+        b.status === "active" &&
+        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
+        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
+    )
+    .map((b) => ({ name: b.name, slug: b.slug }));
 
   return (
     <AdminNewProductForm
       categories={categories}
-      brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+      brands={activeBrands}
       brandCarModels={brandCarModels}
     />
   );

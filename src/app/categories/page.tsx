@@ -1,4 +1,5 @@
 import React from "react";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import {
   NAVBAR_CATEGORIES,
@@ -10,13 +11,21 @@ import {
 import { getAdminCategories } from "@/features/admin/service";
 import { ArrowRight } from "lucide-react";
 
+export const revalidate = 60;
+
 export const metadata = {
   title: "All Spare Parts Categories",
   description: "Browse all automotive categories for passenger vehicles in India.",
 };
 
+const getCachedAdminCategories = unstable_cache(
+  async () => getAdminCategories(null, { allowPublic: true }),
+  ["storefront-categories"],
+  { revalidate: 60, tags: ["storefront-catalogue"] }
+);
+
 export default async function CategoriesPage() {
-  const adminCats = await getAdminCategories(null, { allowPublic: true });
+  const adminCats = await getCachedAdminCategories();
 
   // Live categories & ensure Stock Clearance is last
   const categories = ensureStockClearanceAtEnd(

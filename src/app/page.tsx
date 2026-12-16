@@ -1,17 +1,27 @@
 import React from "react";
+import { unstable_cache } from "next/cache";
 import { HeroSection } from "@/components/home/hero-section";
 import { ShopByBrand } from "@/components/home/shop-by-brand";
 import { FeaturedProducts } from "@/components/home/featured-products";
 import { getAdminBrands } from "@/features/admin/service";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+
+const getCachedHomeData = unstable_cache(
+  async () => {
+    const [adminBrands, latestSearch] = await Promise.all([
+      getAdminBrands(null, { allowPublic: true }),
+      searchProducts({ page: 1, pageSize: 24, sort: "newest" }),
+    ]);
+    return { adminBrands, latestSearch };
+  },
+  ["home-page-data"],
+  { revalidate: 60, tags: ["storefront-catalogue", "storefront-brands"] }
+);
 
 export default async function HomePage() {
-  const [adminBrands, latestSearch] = await Promise.all([
-    getAdminBrands(null, { allowPublic: true }),
-    searchProducts({ page: 1, pageSize: 24, sort: "newest" }),
-  ]);
+  const { adminBrands, latestSearch } = await getCachedHomeData();
 
   const brands = adminBrands
     .filter((b) => b.status === "active")

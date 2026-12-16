@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { Package, Car, Info, Sparkles } from "lucide-react";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
@@ -24,7 +25,12 @@ export const metadata = {
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
   const resolvedParams = await searchParams;
-  const result = await searchProducts(resolvedParams);
+  const cacheKey = JSON.stringify(resolvedParams ?? {});
+  const result = await unstable_cache(
+    async () => searchProducts(resolvedParams),
+    ["products-search", cacheKey],
+    { revalidate: 60, tags: ["storefront-catalogue"] }
+  )();
 
   const query = result.activeFilters.query;
   const hasVehicle = Boolean(result.activeFilters.make);

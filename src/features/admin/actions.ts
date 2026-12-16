@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import {
   adminCreateProductSchema,
   adminUpdateProductSchema,
@@ -815,6 +815,7 @@ export async function updateFooterBusinessInfoAction(
 ): Promise<{ success: boolean; data?: FooterBusinessInfoDTO; error?: string }> {
   try {
     const updated = await updateFooterBusinessInfo(input);
+    revalidateTag("footer-business-info");
     revalidatePath("/", "layout");
     revalidatePath("/admin/profile");
     return { success: true, data: updated };

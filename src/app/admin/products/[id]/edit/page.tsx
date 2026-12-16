@@ -3,9 +3,15 @@ import { notFound } from "next/navigation";
 import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
-import { getAdminProductById, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
-import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
+import { getAdminProductById, getAdminBrands, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
 import { AdminEditProductForm } from "@/components/admin/admin-edit-product-form";
+
+const NON_INDIAN_BRANDS = new Set([
+  "bmw", "mercedes-benz", "mercedes", "brembo", "denso", "valeo",
+  "mann-filter", "mann", "gates", "kyb", "ngk", "gabriel", "bosch",
+  "volkswagen", "skoda", "ford", "renault", "nissan", "hyundai",
+  "hyundai-mobis", "toyota", "toyota-genuine", "honda", "honda-genuine", "kia",
+]);
 
 export const metadata = {
   title: "Edit Product — Admin Console — HS Spare Parts",
@@ -35,10 +41,10 @@ export default async function AdminEditProductPage({ params }: AdminEditProductP
     return <AdminAccessDenied />;
   }
 
-  const [product, categories, storefrontBrands, brandCarModels] = await Promise.all([
+  const [product, categories, adminBrands, brandCarModels] = await Promise.all([
     getAdminProductById(id, currentUser),
     getAdminCategories(currentUser),
-    getStorefrontBrands(),
+    getAdminBrands(currentUser),
     getBrandCarModels({ allowPublic: true }),
   ]);
 
@@ -46,11 +52,20 @@ export default async function AdminEditProductPage({ params }: AdminEditProductP
     notFound();
   }
 
+  const activeBrands = adminBrands
+    .filter(
+      (b) =>
+        b.status === "active" &&
+        !NON_INDIAN_BRANDS.has(b.slug.toLowerCase()) &&
+        !NON_INDIAN_BRANDS.has(b.name.toLowerCase())
+    )
+    .map((b) => ({ name: b.name, slug: b.slug }));
+
   return (
     <AdminEditProductForm
       initialProduct={product}
       categories={categories}
-      brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+      brands={activeBrands}
       brandCarModels={brandCarModels}
     />
   );

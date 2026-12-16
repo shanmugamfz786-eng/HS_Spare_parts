@@ -20,7 +20,7 @@ import { ROLES, hasRole, hasPermission, PERMISSIONS } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { getDb } from "@/lib/db";
 import { products, orders, users, inventory } from "@/lib/db/schema";
-import { count, eq, sql as drizzleSql, desc, asc } from "drizzle-orm";
+import { count, eq, and, sql as drizzleSql, desc, asc } from "drizzle-orm";
 import { formatMoney } from "@/lib/money";
 import { DEMO_FEATURED_PRODUCTS } from "@/lib/constants/demo-catalog";
 import { getFromAdminCache, setAdminCache } from "@/features/admin/service";
@@ -124,7 +124,7 @@ export default async function AdminDashboardPage() {
         fetchedLowStock,
       ] = await Promise.all([
         db.select({ val: count() }).from(products),
-        db.select({ val: count() }).from(orders),
+        db.select({ val: count() }).from(orders).where(eq(orders.paymentStatus, "succeeded")),
         db.select({ val: count() }).from(users),
         db
           .select({ val: count() })
@@ -137,7 +137,12 @@ export default async function AdminDashboardPage() {
         db
           .select({ val: count() })
           .from(orders)
-          .where(drizzleSql`${orders.fulfillmentStatus} IN ('pending', 'awaiting_dispatch', 'confirmed', 'processing')`),
+          .where(
+            and(
+              eq(orders.paymentStatus, "succeeded"),
+              drizzleSql`${orders.fulfillmentStatus} IN ('pending', 'awaiting_dispatch', 'confirmed', 'processing')`
+            )
+          ),
         db
           .select({
             id: orders.id,
@@ -148,6 +153,7 @@ export default async function AdminDashboardPage() {
             placedAt: orders.placedAt,
           })
           .from(orders)
+          .where(eq(orders.paymentStatus, "succeeded"))
           .orderBy(desc(orders.placedAt))
           .limit(6),
         db

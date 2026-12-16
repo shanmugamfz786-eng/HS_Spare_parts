@@ -11,6 +11,7 @@ import {
   inventory,
 } from "@/lib/db/schema";
 import { hashToken } from "@/lib/security";
+import { sendAdminOrderPushNotification } from "@/lib/notifications/admin-push";
 import type {
   PaymentGatewayAdapter,
   PaymentIntentParams,
@@ -513,6 +514,16 @@ export const defaultDrizzlePaymentStore: PaymentStorageAdapter = {
             : "Payment verified successfully via webhook and stock committed."),
       });
     });
+
+    // Fire-and-forget push notification to subscribed admin devices on payment confirmation
+    const paidOrder = await this.findOrderById(data.orderId);
+    if (paidOrder) {
+      void sendAdminOrderPushNotification({
+        orderNumber: paidOrder.orderNumber,
+        amountMinor: data.amountMinor,
+        statusLabel: "Payment Received (Paid)",
+      }).catch(() => {});
+    }
   },
 
   async recordPaymentFailure(data: PaymentFailureInput): Promise<void> {

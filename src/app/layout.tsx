@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { unstable_cache } from "next/cache";
 import "@/styles/globals.css";
 import { StorefrontChrome } from "@/components/layout/storefront-chrome";
 import { RouteProgressBar } from "@/components/layout/route-progress-bar";
@@ -65,12 +66,18 @@ export const viewport: Viewport = {
   userScalable: false,
 };
 
+const getCachedFooterBusinessInfo = unstable_cache(
+  async () => getFooterBusinessInfo().catch(() => undefined),
+  ["footer-business-info"],
+  { revalidate: 300, tags: ["footer-business-info"] }
+);
+
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const contactInfo = await getFooterBusinessInfo().catch(() => undefined);
+  const contactInfo = await getCachedFooterBusinessInfo();
 
   const organizationJsonLd = {
     "@context": "https://schema.org",
