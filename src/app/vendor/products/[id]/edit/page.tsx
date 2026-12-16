@@ -3,9 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentVendorSession } from "@/features/vendors/portal-service";
 import {
   getVendorProductDetailForEdit,
-  listVendorCategoriesForForm,
 } from "@/features/vendors/product-service";
-import { getAdminBrands, getBrandCarModels } from "@/features/admin/service";
+import { getAdminBrands, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
 import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
@@ -55,7 +54,7 @@ export default async function VendorEditProductPage({
 
   const [product, categories, adminBrands, brandCarModels] = await Promise.all([
     getVendorProductDetailForEdit(id, session.context.userId),
-    listVendorCategoriesForForm(),
+    getAdminCategories(null, { allowPublic: true }),
     getAdminBrands(null, { allowPublic: true }),
     getBrandCarModels({ allowPublic: true }),
   ]);

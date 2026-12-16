@@ -1,8 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentVendorSession } from "@/features/vendors/portal-service";
-import { listVendorCategoriesForForm } from "@/features/vendors/product-service";
-import { getAdminBrands, getBrandCarModels } from "@/features/admin/service";
+import { getAdminBrands, getAdminCategories, getBrandCarModels } from "@/features/admin/service";
 import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
@@ -42,7 +41,7 @@ export default async function VendorNewProductPage() {
   }
 
   const [categories, adminBrands, brandCarModels] = await Promise.all([
-    listVendorCategoriesForForm(),
+    getAdminCategories(null, { allowPublic: true }),
     getAdminBrands(null, { allowPublic: true }),
     getBrandCarModels({ allowPublic: true }),
   ]);

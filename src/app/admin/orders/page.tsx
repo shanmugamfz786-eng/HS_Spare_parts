@@ -254,50 +254,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
         {/* Tab Filters and Search */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-gray-100 flex flex-col gap-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 md:pb-0">
-                <Link
-                  href={buildOrderUrl({ status: "all" })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                    currentTab === "all"
-                      ? "bg-gray-900 text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                  }`}
-                >
-                  All Orders ({totalCount})
-                </Link>
-                <Link
-                  href={buildOrderUrl({ status: "awaiting_dispatch" })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                    currentTab === "awaiting_dispatch"
-                      ? "bg-ember text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                  }`}
-                >
-                  Awaiting Dispatch ({awaitingDispatchCount})
-                </Link>
-                <Link
-                  href={buildOrderUrl({ status: "unpaid" })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                    currentTab === "unpaid"
-                      ? "bg-amber-600 text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                  }`}
-                >
-                  Unpaid / Blocked ({unpaidCount})
-                </Link>
-                <Link
-                  href={buildOrderUrl({ status: "shipped" })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
-                    currentTab === "shipped"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                  }`}
-                >
-                  Dispatched ({shippedCount})
-                </Link>
-              </div>
-
+            <div className="flex flex-col md:flex-row md:items-center justify-end gap-4">
               {/* Quick search input */}
               <form method="GET" action="/admin/orders" className="relative w-full md:w-72">
                 {currentTab !== "all" && <input type="hidden" name="status" value={currentTab} />}
