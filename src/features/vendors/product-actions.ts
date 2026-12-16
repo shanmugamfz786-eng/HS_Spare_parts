@@ -1,10 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { products } from "@/lib/db/schema/catalogue";
 import { vendorUsers } from "@/lib/db/schema/vendors";
+import { vendorProducts } from "@/lib/db/schema/vendor-products";
+import {
+  sellerListings,
+  goodsReceiptItems,
+  purchaseOrderItems,
+  inventoryMovements,
+} from "@/lib/db/schema";
 import { getCurrentUser } from "@/features/auth/service";
 import {
   createAdminVendorProductMapping,
@@ -54,8 +61,67 @@ export async function deleteVendorProductAction(
     if (!vu) {
       return { success: false, error: "Vendor access required." };
     }
-    await db.delete(products).where(eq(products.id, productId));
+    const [ownedMapping] = await db
+      .select({ id: vendorProducts.id })
+      .from(vendorProducts)
+      .where(
+        and(
+          eq(vendorProducts.vendorId, vu.vendorId),
+          eq(vendorProducts.productId, productId)
+        )
+      )
+      .limit(1);
+
+    if (!ownedMapping) {
+      return { success: false, error: "Product not found in your vendor catalogue." };
+    }
+
+    await db.transaction(async (tx) => {
+      const regCheck = await tx.execute(sql`
+        SELECT
+          to_regclass('public.seller_listings') AS seller_listings,
+          to_regclass('public.goods_receipt_items') AS goods_receipt_items,
+          to_regclass('public.purchase_order_items') AS purchase_order_items,
+          to_regclass('public.inventory_movements') AS inventory_movements
+      `);
+      const regs = (regCheck.rows[0] ?? {}) as Record<string, unknown>;
+
+      if (regs.seller_listings) {
+        await tx.delete(sellerListings).where(eq(sellerListings.productId, productId));
+      }
+      if (regs.goods_receipt_items) {
+        await tx.delete(goodsReceiptItems).where(eq(goodsReceiptItems.productId, productId));
+      }
+      if (regs.purchase_order_items) {
+        await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.productId, productId));
+      }
+      if (regs.inventory_movements) {
+        await tx.delete(inventoryMovements).where(eq(inventoryMovements.productId, productId));
+      }
+
+      await tx
+        .delete(vendorProducts)
+        .where(
+          and(
+            eq(vendorProducts.vendorId, vu.vendorId),
+            eq(vendorProducts.productId, productId)
+          )
+        );
+    });
+
+    try {
+      await db.delete(products).where(eq(products.id, productId));
+    } catch {
+      // If historical orders reference this product, archive it instead of failing FK constraints
+      await db
+        .update(products)
+        .set({ status: "archived", updatedAt: new Date() })
+        .where(eq(products.id, productId));
+    }
+
     revalidatePath("/vendor/products");
+    revalidatePath("/products");
+    revalidatePath("/");
     return { success: true };
   } catch (err: unknown) {
     return {
