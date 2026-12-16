@@ -18,7 +18,7 @@ import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { formatMoney } from "@/lib/money";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { defaultDrizzleFulfillmentStore } from "@/features/fulfillment/service";
-import { AdminDispatchConsole } from "@/components/admin/admin-dispatch-console";
+import { AdminCourierStatusBox } from "@/components/admin/admin-courier-status-box";
 import type { AdminOrderDetailDTO } from "@/features/fulfillment/types";
 
 interface AdminOrderDetailPageProps {
@@ -346,12 +346,8 @@ export default async function AdminOrderDetailPage({ params }: AdminOrderDetailP
               </div>
             </div>
 
-            {/* Carrier Dispatch & Milestone Console */}
-            <AdminDispatchConsole
+            <AdminCourierStatusBox
               orderId={order.id}
-              orderNumber={order.orderNumber}
-              paymentStatus={order.paymentStatus}
-              fulfillmentStatus={order.fulfillmentStatus}
               isDispatchEligible={order.isDispatchEligible}
               shipments={order.shipments}
             />
