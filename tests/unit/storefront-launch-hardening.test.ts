@@ -156,8 +156,8 @@ describe("Storefront-Only Production Launch Hardening", () => {
       expect(content).not.toContain('<span className="font-bold text-emerald-700 uppercase text-[11px]">Free Standard Shipping</span>');
       // Ensure estimated delivery renders "—" when unserviceable
       expect(content).toContain('"—"');
-      // Ensure disabled CTA button displays clear polite notice
-      expect(content).toContain("Online Ordering Being Prepared");
+      // Ensure checkout CTA button displays clear Razorpay payment action
+      expect(content).toContain("Pay Now with Razorpay");
     });
   });
 });

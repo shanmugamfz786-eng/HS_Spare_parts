@@ -38,6 +38,7 @@ import {
   updateAdminBrandLogoAction,
   createAdminBrandAction,
   deleteAdminBrandAction,
+  updateBrandCarModelsAction,
 } from "@/features/admin/actions";
 import { CLOUDINARY_FOLDERS } from "@/lib/cloudinary-shared";
 import type {
@@ -55,6 +56,7 @@ import {
 } from "@/lib/constants/navigation";
 import {
   APPROVED_CATEGORIES,
+  APPROVED_VEHICLE_MAKES,
   resolveCanonicalCategorySlug,
 } from "@/lib/constants/approved-catalogue";
 
@@ -229,12 +231,14 @@ interface AdminBrandsClientProps {
   initialBrands: AdminBrandItem[];
   initialCategories?: AdminCategoryItem[];
   initialProducts?: AdminProductListItem[];
+  initialBrandCarModels?: Record<string, string[]>;
 }
 
 export function AdminBrandsClient({
   initialBrands,
   initialCategories = [],
   initialProducts = [],
+  initialBrandCarModels = {},
 }: AdminBrandsClientProps) {
   const searchParams = useSearchParams();
 
@@ -248,6 +252,10 @@ export function AdminBrandsClient({
 
   const [brands, setBrands] = useState<AdminBrandItem[]>(filteredInitialBrands);
   const [products] = useState<AdminProductListItem[]>(initialProducts);
+  const [brandCarModels, setBrandCarModels] = useState<Record<string, string[]>>(initialBrandCarModels);
+  const [newCarModelInput, setNewCarModelInput] = useState("");
+  const [isSavingCarModels, setIsSavingCarModels] = useState(false);
+  const [carModelsFeedback, setCarModelsFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Active View Mode: 'explorer' (Categories & Parts inside Selected Brand) | 'logos' (Emblem Grid)
   const [viewMode, setViewMode] = useState<"explorer" | "logos">("explorer");
@@ -412,6 +420,90 @@ export function AdminBrandsClient({
   }, [brands, selectedBrandSlug]);
 
   const selectedBrandMeta = selectedBrand ? BRAND_METADATA_MAP[selectedBrand.slug] : undefined;
+
+  const builtInModelsForSelectedBrand = useMemo(() => {
+    if (!selectedBrand) return [];
+    const match = APPROVED_VEHICLE_MAKES.find(
+      (m) => m.name.toLowerCase() === selectedBrand.name.toLowerCase()
+    );
+    return match ? match.models.map((m) => m.name) : [];
+  }, [selectedBrand]);
+
+  const customModelsForSelectedBrand = useMemo(() => {
+    if (!selectedBrand) return [];
+    return brandCarModels[selectedBrand.name.toLowerCase()] || [];
+  }, [selectedBrand, brandCarModels]);
+
+  const handleAddCarModel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBrand) return;
+    const trimmed = newCarModelInput.trim();
+    if (!trimmed) return;
+
+    const alreadyInBuiltIn = builtInModelsForSelectedBrand.some(
+      (m) => m.toLowerCase() === trimmed.toLowerCase()
+    );
+    const alreadyInCustom = customModelsForSelectedBrand.some(
+      (m) => m.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyInBuiltIn || alreadyInCustom) {
+      setCarModelsFeedback({
+        type: "error",
+        message: `"${trimmed}" already exists for ${selectedBrand.name}.`,
+      });
+      return;
+    }
+
+    setIsSavingCarModels(true);
+    setCarModelsFeedback(null);
+    const nextModels = [...customModelsForSelectedBrand, trimmed];
+    const res = await updateBrandCarModelsAction({
+      brandName: selectedBrand.name,
+      models: nextModels,
+    });
+    setIsSavingCarModels(false);
+
+    if (res.success && res.data) {
+      setBrandCarModels(res.data);
+      setNewCarModelInput("");
+      setCarModelsFeedback({
+        type: "success",
+        message: `Added "${trimmed}" to ${selectedBrand.name} car models.`,
+      });
+    } else {
+      setCarModelsFeedback({
+        type: "error",
+        message: res.error || "Failed to save car model.",
+      });
+    }
+  };
+
+  const handleRemoveCarModel = async (modelToRemove: string) => {
+    if (!selectedBrand) return;
+    setIsSavingCarModels(true);
+    setCarModelsFeedback(null);
+    const nextModels = customModelsForSelectedBrand.filter(
+      (m) => m.toLowerCase() !== modelToRemove.toLowerCase()
+    );
+    const res = await updateBrandCarModelsAction({
+      brandName: selectedBrand.name,
+      models: nextModels,
+    });
+    setIsSavingCarModels(false);
+
+    if (res.success && res.data) {
+      setBrandCarModels(res.data);
+      setCarModelsFeedback({
+        type: "success",
+        message: `Removed "${modelToRemove}" from ${selectedBrand.name}.`,
+      });
+    } else {
+      setCarModelsFeedback({
+        type: "error",
+        message: res.error || "Failed to remove car model.",
+      });
+    }
+  };
 
   // Products belonging to the selected brand
   const productsForSelectedBrand = useMemo(() => {
@@ -931,6 +1023,105 @@ export function AdminBrandsClient({
                     <span className="text-[11px] text-amber-700 font-medium">
                       {categoryMetrics.missingCount > 0 ? "Uploads recommended" : "100% full coverage"}
                     </span>
+                  </div>
+                </div>
+
+                {/* Car Models Management Card for Selected Brand */}
+                <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                        <Car className="w-4 h-4 text-ember" />
+                        <span>Car Models for {selectedBrand.name}</span>
+                      </h3>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        Models added here will appear in the Car Model dropdown on Add/Edit Product pages.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold text-gray-600 bg-gray-100 px-2.5 py-1 rounded-lg self-start sm:self-auto">
+                      {builtInModelsForSelectedBrand.length + customModelsForSelectedBrand.length} Models
+                    </span>
+                  </div>
+
+                  {/* Add Car Model Form */}
+                  <form onSubmit={handleAddCarModel} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newCarModelInput}
+                      onChange={(e) => setNewCarModelInput(e.target.value)}
+                      placeholder={`Add new model for ${selectedBrand.name} (e.g. Fronx, Grand Vitara)`}
+                      className="flex-1 px-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-ember focus:bg-white text-gray-900"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSavingCarModels || !newCarModelInput.trim()}
+                      className="btn-primary px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {isSavingCarModels ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                      <span>Add Model</span>
+                    </button>
+                  </form>
+
+                  {carModelsFeedback && (
+                    <div
+                      className={`text-xs px-3 py-2 rounded-xl flex items-center gap-2 ${
+                        carModelsFeedback.type === "success"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-red-50 text-red-700 border border-red-200"
+                      }`}
+                    >
+                      {carModelsFeedback.type === "success" ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{carModelsFeedback.message}</span>
+                    </div>
+                  )}
+
+                  {/* Models Pill List */}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {builtInModelsForSelectedBrand.map((modelName) => (
+                      <span
+                        key={`builtin-${modelName}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 border border-gray-200 text-xs font-semibold"
+                        title="Built-in default model"
+                      >
+                        <span>{modelName}</span>
+                        <span className="text-[9px] uppercase tracking-wider text-gray-400 font-bold">
+                          Default
+                        </span>
+                      </span>
+                    ))}
+
+                    {customModelsForSelectedBrand.map((modelName) => (
+                      <span
+                        key={`custom-${modelName}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ember/10 text-ember border border-ember/30 text-xs font-bold"
+                      >
+                        <span>{modelName}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCarModel(modelName)}
+                          disabled={isSavingCarModels}
+                          aria-label={`Remove ${modelName}`}
+                          className="hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+
+                    {builtInModelsForSelectedBrand.length === 0 &&
+                      customModelsForSelectedBrand.length === 0 && (
+                        <span className="text-xs text-gray-400 italic">
+                          No car models configured yet for {selectedBrand.name}. Add one above!
+                        </span>
+                      )}
                   </div>
                 </div>
 

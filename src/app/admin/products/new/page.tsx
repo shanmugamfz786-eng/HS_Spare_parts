@@ -3,7 +3,7 @@ import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
 import { AdminNewProductForm } from "@/components/admin/admin-new-product-form";
-import { getAdminCategories } from "@/features/admin/service";
+import { getAdminCategories, getBrandCarModels } from "@/features/admin/service";
 import { getStorefrontBrands } from "@/server/catalogue/storefront-service";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +29,17 @@ export default async function AdminNewProductPage() {
     return <AdminAccessDenied />;
   }
 
-  const [categories, storefrontBrands] = await Promise.all([
+  const [categories, storefrontBrands, brandCarModels] = await Promise.all([
     getAdminCategories(),
     getStorefrontBrands(),
+    getBrandCarModels({ allowPublic: true }),
   ]);
 
   return (
     <AdminNewProductForm
       categories={categories}
       brands={storefrontBrands.map((b) => ({ name: b.name, slug: b.queryParam }))}
+      brandCarModels={brandCarModels}
     />
   );
 }

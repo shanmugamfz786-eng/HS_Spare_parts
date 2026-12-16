@@ -4281,3 +4281,111 @@ export async function updateFooterBusinessInfo(
   return sanitized;
 }
 
+// =============================================================================
+// Brand Car Models (Persisted in siteSettings "brand_car_models")
+// =============================================================================
+
+const globalForBrandCarModels = globalThis as unknown as {
+  __hsBrandCarModels?: Record<string, string[]>;
+};
+
+export async function getBrandCarModels(
+  options?: { allowPublic?: boolean }
+): Promise<Record<string, string[]>> {
+  if (!options?.allowPublic) {
+    // Allow both authenticated storefront/vendor/admin callers when allowPublic is true;
+    // otherwise require admin read access.
+    await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_READ);
+  }
+
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        const rows = await db
+          .select({ value: siteSettings.value })
+          .from(siteSettings)
+          .where(eq(siteSettings.key, "brand_car_models"))
+          .limit(1);
+
+        const raw = rows[0]?.value;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          const normalized: Record<string, string[]> = {};
+          for (const [key, list] of Object.entries(raw as Record<string, unknown>)) {
+            if (Array.isArray(list)) {
+              normalized[key.toLowerCase().trim()] = list
+                .map((m) => String(m).trim())
+                .filter(Boolean);
+            }
+          }
+          globalForBrandCarModels.__hsBrandCarModels = normalized;
+          return normalized;
+        }
+      } catch {
+        // Fallback to in-memory cache if DB unreachable
+      }
+    }
+  }
+
+  return globalForBrandCarModels.__hsBrandCarModels ?? {};
+}
+
+export async function saveBrandCarModels(
+  brandName: string,
+  models: string[],
+  userOverride?: SafeUser | null
+): Promise<Record<string, string[]>> {
+  await assertAdminCatalogueAccess(PERMISSIONS.CATALOGUE_WRITE, userOverride);
+
+  const brandKey = brandName.trim().toLowerCase();
+  if (!brandKey) {
+    throw new Error("Brand name is required.");
+  }
+
+  const seen = new Set<string>();
+  const cleanModels: string[] = [];
+  for (const m of models) {
+    const trimmed = m.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      cleanModels.push(trimmed);
+    }
+  }
+
+  const existing = await getBrandCarModels({ allowPublic: true });
+  const updated: Record<string, string[]> = { ...existing };
+  if (cleanModels.length > 0) {
+    updated[brandKey] = cleanModels;
+  } else {
+    delete updated[brandKey];
+  }
+
+  globalForBrandCarModels.__hsBrandCarModels = updated;
+
+  if (isDatabaseConfigured()) {
+    const db = getDb();
+    if (db) {
+      try {
+        await db
+          .insert(siteSettings)
+          .values({
+            key: "brand_car_models",
+            value: updated,
+          })
+          .onConflictDoUpdate({
+            target: siteSettings.key,
+            set: { value: updated },
+          });
+      } catch (err) {
+        if (process.env.NODE_ENV !== "development") {
+          throw err;
+        }
+      }
+    }
+  }
+
+  return updated;
+}
+

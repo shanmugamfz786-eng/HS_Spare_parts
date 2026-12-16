@@ -37,14 +37,14 @@ export function ProductGallery({
   return (
     <div className="flex flex-col gap-4">
       {/* Active Main Product Image */}
-      <div className="bg-[#090D18] rounded-2xl border border-gray-800 p-4 sm:p-6 flex items-center justify-center min-h-[360px] sm:min-h-[440px] relative overflow-hidden shadow-md group">
+      <div className="bg-[#090D18] rounded-2xl border border-gray-800 p-4 sm:p-6 flex items-center justify-center min-h-[260px] sm:min-h-[440px] relative overflow-hidden shadow-md group">
         {!inStock && (
           <div className="absolute top-0 left-0 right-0 z-20 bg-gray-950/90 text-white text-center py-2.5 text-xs font-black uppercase tracking-widest border-b border-gray-700 backdrop-blur-xs">
             OUT OF STOCK
           </div>
         )}
         {/* Main Image */}
-        <div className="relative w-full h-[280px] sm:h-[360px] flex items-center justify-center">
+        <div className="relative w-full h-[220px] sm:h-[360px] flex items-center justify-center">
           {optimizedActiveImage ? (
             <Image
               src={optimizedActiveImage}

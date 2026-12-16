@@ -36,6 +36,8 @@ import {
   createAdminBrand,
   deleteAdminBrand,
   updateAdminBrandLogo,
+  getBrandCarModels,
+  saveBrandCarModels,
   getAdminBanners,
   updateAdminBanners,
   assertAdminCatalogueAccess,
@@ -820,6 +822,29 @@ export async function updateFooterBusinessInfoAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to update contact & business info.",
+    };
+  }
+}
+
+export async function updateBrandCarModelsAction(input: {
+  brandName: string;
+  models: string[];
+}): Promise<AdminActionResult<Record<string, string[]>>> {
+  try {
+    const updated = await saveBrandCarModels(input.brandName, input.models);
+    revalidatePath("/admin/brands");
+    revalidatePath("/admin/products/new");
+    revalidatePath("/vendor/products/new");
+    revalidatePath("/products");
+    revalidatePath("/");
+    return { success: true, data: updated };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update brand car models.";
+    return {
+      success: false,
+      error: message,
+      isUnauthorized: isAuthErrorMessage(message),
     };
   }
 }

@@ -61,7 +61,8 @@ export const viewport: Viewport = {
   themeColor: "#090D18",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 5,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default async function RootLayout({
@@ -90,8 +91,8 @@ export default async function RootLayout({
   };
 
   return (
-    <html lang="en" className="scroll-smooth">
-      <body className="min-h-screen bg-[#F8F9FA] text-charcoal antialiased flex flex-col selection:bg-ember selection:text-paper">
+    <html lang="en" className="scroll-smooth overflow-x-hidden">
+      <body className="min-h-screen bg-[#F8F9FA] text-charcoal antialiased flex flex-col selection:bg-ember selection:text-paper overflow-x-hidden max-w-full">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}

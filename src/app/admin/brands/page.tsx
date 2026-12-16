@@ -1,5 +1,10 @@
 import React from "react";
-import { getAdminBrands, getAdminCategories, getAdminProducts } from "@/features/admin/service";
+import {
+  getAdminBrands,
+  getAdminCategories,
+  getAdminProducts,
+  getBrandCarModels,
+} from "@/features/admin/service";
 import { getCurrentAdminUser } from "@/features/auth/service";
 import { ROLES, PERMISSIONS, hasRole, hasPermission } from "@/lib/auth/rbac";
 import { AdminAccessDenied } from "@/components/admin/admin-access-denied";
@@ -29,10 +34,11 @@ export default async function AdminBrandsPage() {
     return <AdminAccessDenied />;
   }
 
-  const [brands, categories, products] = await Promise.all([
+  const [brands, categories, products, brandCarModels] = await Promise.all([
     getAdminBrands(),
     getAdminCategories(),
     getAdminProducts(),
+    getBrandCarModels({ allowPublic: true }),
   ]);
 
   return (
@@ -41,6 +47,7 @@ export default async function AdminBrandsPage() {
         initialBrands={brands}
         initialCategories={categories}
         initialProducts={products}
+        initialBrandCarModels={brandCarModels}
       />
     </div>
   );

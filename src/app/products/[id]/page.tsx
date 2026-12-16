@@ -115,14 +115,14 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-10 overflow-x-hidden">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
       />
       {/* Breadcrumb Navigation */}
-      <nav aria-label="Breadcrumb" className="mb-6">
-        <ol className="flex items-center space-x-2 text-xs text-gray-500">
+      <nav aria-label="Breadcrumb" className="mb-4 sm:mb-6">
+        <ol className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs text-gray-500">
           <li>
             <Link href="/" className="hover:text-ember transition-colors">
               Home
@@ -144,7 +144,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
             </Link>
           </li>
           <li>/</li>
-          <li className="text-gray-900 font-bold truncate max-w-xs">{product.name}</li>
+          <li className="text-gray-900 font-bold truncate max-w-[180px] sm:max-w-xs">{product.name}</li>
         </ol>
       </nav>
 
@@ -166,10 +166,10 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       )}
 
       {/* Primary Product Card: Gallery & Purchasing Console */}
-      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm p-6 sm:p-10 mb-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
+      <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm p-4 sm:p-10 mb-8 sm:mb-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12">
           {/* Left Column: Product Image Gallery */}
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-6 min-w-0">
             <ProductGallery
               images={product.images}
               productName={product.name}
@@ -182,7 +182,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
           </div>
 
           {/* Right Column: Key Details & Purchasing Actions */}
-          <div className="lg:col-span-6 flex flex-col justify-between">
+          <div className="lg:col-span-6 min-w-0 flex flex-col justify-between">
             <div>
               {/* Brand, Category & Condition Badges */}
               <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
@@ -240,8 +240,8 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
 
               {/* Price Box */}
               <div className="p-4 sm:p-5 rounded-xl bg-[#F8F9FA] border border-gray-200/90 mb-5">
-                <div className="flex items-baseline gap-3 mb-1">
-                  <span className="text-3xl sm:text-4xl font-black text-gray-900">
+                <div className="flex flex-wrap items-baseline gap-3 mb-1">
+                  <span className="text-2xl sm:text-4xl font-black text-gray-900">
                     {formatMoney(product.priceMinor)}
                   </span>
                   {product.compareAtPriceMinor && (

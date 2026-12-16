@@ -1,5 +1,6 @@
 import "server-only";
 import { eq, and } from "drizzle-orm";
+import { isOnlineOrderingEnabled } from "@/features/orders/service";
 import { getDb } from "@/lib/db";
 import { carts, cartItems, products, productVariants, inventory, addresses } from "@/lib/db/schema";
 import { checkSharedRateLimit } from "@/lib/auth/rate-limit";
@@ -65,27 +66,29 @@ export async function validateCheckoutAddressServiceability(
     throw new Error("INVALID_POSTAL_CODE: Address has an invalid 6-digit Indian PIN code.");
   }
 
-  // In production, online ordering and courier dispatch remain paused until live integrations are enabled.
+  // In production, online ordering remains paused unless a live payment gateway (e.g. Razorpay) is configured.
   const isDevOrTest = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
   const isPromoEnabled = isDevOrTest && process.env.ALLOW_FREE_SHIPPING_PROMO === "true";
-  const serviceability: DeliveryServiceabilityDTO = isPromoEnabled
-    ? {
-        isConfigured: true,
-        isServiceable: true,
-        carrier: "Standard Surface Delivery (Complimentary)",
-        estimatedDays: 4,
-        shippingFeeMinor: 0,
-        message: "Standard surface road delivery across India.",
-      }
-    : {
-        isConfigured: false,
-        isServiceable: false,
-        carrier: null,
-        estimatedDays: null,
-        shippingFeeMinor: 0,
-        message:
-          "Online ordering is currently being prepared. You can continue browsing products and adding items to your cart.",
-      };
+  const isLiveGatewayReady = isOnlineOrderingEnabled();
+  const serviceability: DeliveryServiceabilityDTO =
+    isLiveGatewayReady || isPromoEnabled
+      ? {
+          isConfigured: true,
+          isServiceable: true,
+          carrier: "Standard Surface Delivery",
+          estimatedDays: 4,
+          shippingFeeMinor: 0,
+          message: "Standard surface road delivery across India.",
+        }
+      : {
+          isConfigured: false,
+          isServiceable: false,
+          carrier: null,
+          estimatedDays: null,
+          shippingFeeMinor: 0,
+          message:
+            "Online ordering is currently being prepared. You can continue browsing products and adding items to your cart.",
+        };
 
   return { address, serviceability };
 }

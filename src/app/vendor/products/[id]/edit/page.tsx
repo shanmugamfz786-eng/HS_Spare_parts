@@ -5,7 +5,7 @@ import {
   getVendorProductDetailForEdit,
   listVendorCategoriesForForm,
 } from "@/features/vendors/product-service";
-import { getAdminBrands } from "@/features/admin/service";
+import { getAdminBrands, getBrandCarModels } from "@/features/admin/service";
 import { hasVendorPermission, VENDOR_PERMISSIONS } from "@/lib/auth/vendor-rbac";
 import { VendorPortalShell } from "@/components/vendor/vendor-portal-shell";
 import { VendorStatusGate } from "@/components/vendor/vendor-status-gate";
@@ -53,10 +53,11 @@ export default async function VendorEditProductPage({
     );
   }
 
-  const [product, categories, adminBrands] = await Promise.all([
+  const [product, categories, adminBrands, brandCarModels] = await Promise.all([
     getVendorProductDetailForEdit(id, session.context.userId),
     listVendorCategoriesForForm(),
     getAdminBrands(null, { allowPublic: true }),
+    getBrandCarModels({ allowPublic: true }),
   ]);
 
   if (!product) {
@@ -73,6 +74,7 @@ export default async function VendorEditProductPage({
         initialProduct={product}
         categories={categories}
         brands={activeBrands}
+        brandCarModels={brandCarModels}
         mode="vendor"
       />
     </VendorPortalShell>

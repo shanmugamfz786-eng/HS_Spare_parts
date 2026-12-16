@@ -128,7 +128,10 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
           </div>
 
           {/* Photo */}
-          <div className="relative w-full h-32 flex items-center justify-center overflow-hidden my-2">
+          <Link
+            href={`/products/${product.id}`}
+            className="relative w-full h-32 flex items-center justify-center overflow-hidden my-2 block"
+          >
             {optimizedCardImage ? (
               <Image
                 src={optimizedCardImage}
@@ -144,11 +147,11 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
                 <span className="text-[11px] font-medium text-gray-500">No Image</span>
               </div>
             )}
-          </div>
+          </Link>
         </div>
 
         {/* Content Body */}
-        <div className="p-4">
+        <Link href={`/products/${product.id}`} className="p-4 block focus:outline-none">
           <div className="flex items-center justify-between text-[11px] text-muted mb-1">
             <span className="font-bold text-ember uppercase tracking-wider">
               {product.brandName}
@@ -163,9 +166,7 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
           </div>
 
           <h3 className="text-xs sm:text-sm font-bold text-charcoal line-clamp-2 mb-1.5 group-hover:text-ember transition-colors">
-            <Link href={`/products/${product.id}`} className="focus:outline-none">
-              {product.name}
-            </Link>
+            {product.name}
           </h3>
 
           {/* Compatibility & Reference Hint */}
@@ -186,12 +187,12 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
               </div>
             )}
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Footer Pricing & CTA */}
       <div className="p-4 pt-0">
-        <div className="pt-3 border-t border-border flex items-baseline justify-between mb-3">
+        <Link href={`/products/${product.id}`} className="pt-3 border-t border-border flex items-baseline justify-between mb-3 focus:outline-none">
           <div>
             <span className="text-sm sm:text-base font-black text-charcoal">
               {formatMoney(product.priceMinor)}
@@ -210,7 +211,7 @@ export function ProductCard({ product, className = "" }: ProductCardProps) {
               <span>Sample</span>
             </span>
           )}
-        </div>
+        </Link>
 
         {errorMsg && (
           <p className="text-[11px] text-red-600 font-medium mb-2">{errorMsg}</p>

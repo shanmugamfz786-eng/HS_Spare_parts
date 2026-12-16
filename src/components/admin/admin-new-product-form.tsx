@@ -39,12 +39,14 @@ import type { AdminCategoryItem } from "@/features/admin/service";
 interface AdminNewProductFormProps {
   categories?: AdminCategoryItem[];
   brands?: Array<{ name: string; slug: string }>;
+  brandCarModels?: Record<string, string[]>;
   mode?: "admin" | "vendor";
 }
 
 export function AdminNewProductForm({
   categories,
   brands,
+  brandCarModels = {},
   mode = "admin",
 }: AdminNewProductFormProps = {}) {
   const router = useRouter();
@@ -244,10 +246,27 @@ export function AdminNewProductForm({
     () => APPROVED_VEHICLE_MAKES.find((m) => m.name.toLowerCase() === effectiveBrand.toLowerCase()),
     [effectiveBrand]
   );
-  const availableModels = useMemo(
-    () => activeMakeObj?.models || [],
-    [activeMakeObj]
-  );
+  const availableModels = useMemo(() => {
+    const builtIn = activeMakeObj?.models || [];
+    const customNames = brandCarModels[effectiveBrand.toLowerCase()] || [];
+    if (customNames.length === 0) return builtIn;
+
+    const existingLower = new Set(builtIn.map((m) => m.name.toLowerCase()));
+    const merged = [...builtIn];
+    for (const cName of customNames) {
+      if (!existingLower.has(cName.toLowerCase())) {
+        existingLower.add(cName.toLowerCase());
+        merged.push({
+          name: cName,
+          slug: cName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          variants: [],
+          yearStart: 2000,
+          fuelTypes: ["Petrol", "Diesel", "CNG", "Electric"],
+        });
+      }
+    }
+    return merged;
+  }, [activeMakeObj, brandCarModels, effectiveBrand]);
   const activeModelObj = useMemo(
     () => availableModels.find((m) => m.name.toLowerCase() === vehicleModel.toLowerCase()),
     [availableModels, vehicleModel]

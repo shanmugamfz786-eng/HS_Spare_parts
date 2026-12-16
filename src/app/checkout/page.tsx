@@ -471,14 +471,7 @@ export default function CheckoutPage() {
             {addresses.length === 0 ? (
               <div className="p-6 rounded-xl border border-dashed border-gray-300 text-center text-xs text-gray-500 bg-gray-50">
                 <MapPin className="w-6 h-6 text-gray-400 mx-auto mb-2" />
-                <p className="mb-3">No delivery addresses found in your address book.</p>
-                <button
-                  type="button"
-                  onClick={() => setShowAddressModal(true)}
-                  className="btn-primary py-1.5 px-3.5 text-xs"
-                >
-                  Add Shipping Address
-                </button>
+                <p>No delivery addresses found in your address book.</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -639,81 +632,6 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            {/* Ordering Preparation Notice Banner */}
-            {quote && (!quote.serviceability.isConfigured || !quote.serviceability.isServiceable) && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-amber-900">Online Ordering Being Prepared</p>
-                  <p className="mt-1 text-[11px] text-amber-800 leading-relaxed">
-                    {quote.serviceability.message ||
-                      "Online ordering is currently being prepared. You can continue browsing products and adding items to your cart."}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Payment Gateway Selection */}
-            <div className="pt-3 border-t border-gray-100 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-ember" />
-                  <span>Payment Gateway</span>
-                </span>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    gatewayConfig?.mode === "cashfree"
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-amber-50 text-amber-700 border-amber-200"
-                  }`}
-                >
-                  {gatewayConfig?.mode === "cashfree" ? "Cashfree Active" : "Demo Test Mode"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedPayMethod("upi")}
-                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                    selectedPayMethod === "upi"
-                      ? "border-ember bg-orange-50/60 text-ember"
-                      : "border-gray-200 text-gray-600 hover:border-gray-300"
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>UPI</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPayMethod("card")}
-                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                    selectedPayMethod === "card"
-                      ? "border-ember bg-orange-50/60 text-ember"
-                      : "border-gray-200 text-gray-600 hover:border-gray-300"
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Card</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPayMethod("netbanking")}
-                  className={`p-2 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                    selectedPayMethod === "netbanking"
-                      ? "border-ember bg-orange-50/60 text-ember"
-                      : "border-gray-200 text-gray-600 hover:border-gray-300"
-                  }`}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                  <span>NetBanking</span>
-                </button>
-              </div>
-              <p className="text-[10px] text-gray-400">
-                {gatewayConfig?.label || "Cashfree Demo Payment Gateway (Test Mode)"}
-              </p>
-            </div>
-
             {/* Place Order CTA */}
             <button
               type="button"
@@ -732,19 +650,14 @@ export default function CheckoutPage() {
               {isPending ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Reserving Stock & Creating Order...</span>
+                  <span>Opening Razorpay Checkout...</span>
                 </>
               ) : priceChangedNotice ? (
                 <span>Please Confirm Updated Total Above</span>
-              ) : !quote?.serviceability.isConfigured || !quote?.serviceability.isServiceable ? (
-                <span>Online Ordering Being Prepared</span>
               ) : (
                 <>
-                  <span>
-                    {gatewayConfig?.mode === "cashfree"
-                      ? "Proceed to Cashfree Pay"
-                      : "Proceed to Pay"}
-                  </span>
+                  <Lock className="w-4 h-4" />
+                  <span>Pay Now with Razorpay</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
