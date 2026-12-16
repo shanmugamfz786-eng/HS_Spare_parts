@@ -6,7 +6,7 @@ import { FeaturedProducts } from "@/components/home/featured-products";
 import { getAdminBrands } from "@/features/admin/service";
 import { searchProducts } from "@/server/catalogue/catalogue-service";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 const getCachedHomeData = unstable_cache(
   async () => {

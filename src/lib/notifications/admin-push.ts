@@ -1,5 +1,5 @@
 import "server-only";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/lib/db";
 import { siteSettings } from "@/lib/db/schema/admin";

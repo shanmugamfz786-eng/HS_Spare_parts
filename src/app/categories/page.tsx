@@ -11,7 +11,7 @@ import {
 import { getAdminCategories } from "@/features/admin/service";
 import { ArrowRight } from "lucide-react";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "All Spare Parts Categories",
