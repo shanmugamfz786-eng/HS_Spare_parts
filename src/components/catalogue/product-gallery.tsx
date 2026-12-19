@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Package } from "lucide-react";
+import { ChevronLeft, ChevronRight, Package, X, ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
 import type { ProductImageDTO } from "@/features/catalogue/schemas";
 import { getOptimizedCloudinaryUrl } from "@/lib/cloudinary-shared";
 
@@ -28,19 +28,48 @@ export function ProductGallery({
   const displayImages: string[] = images.map((img) => img.url).filter(Boolean);
 
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
   const hasMultiple = displayImages.length > 1;
 
+  const resetZoom = () => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  };
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxOpen(false);
+        resetZoom();
+      } else if (e.key === "ArrowLeft" && hasMultiple) {
+        setSelectedIndex((prev) => (prev === 0 ? displayImages.length - 1 : prev - 1));
+        resetZoom();
+      } else if (e.key === "ArrowRight" && hasMultiple) {
+        setSelectedIndex((prev) => (prev === displayImages.length - 1 ? 0 : prev + 1));
+        resetZoom();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxOpen, hasMultiple, displayImages.length]);
+
   const goPrev = () => {
     if (!hasMultiple) return;
     setSelectedIndex((prev) => (prev === 0 ? displayImages.length - 1 : prev - 1));
+    resetZoom();
   };
 
   const goNext = () => {
     if (!hasMultiple) return;
     setSelectedIndex((prev) => (prev === displayImages.length - 1 ? 0 : prev + 1));
+    resetZoom();
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -92,7 +121,27 @@ export function ProductGallery({
           </div>
         )}
         {/* Main Image */}
-        <div className="relative w-full h-[220px] sm:h-[360px] flex items-center justify-center">
+        <div
+          onClick={() => {
+            if (optimizedActiveImage) {
+              resetZoom();
+              setLightboxOpen(true);
+            }
+          }}
+          role={optimizedActiveImage ? "button" : undefined}
+          tabIndex={optimizedActiveImage ? 0 : undefined}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && optimizedActiveImage) {
+              e.preventDefault();
+              resetZoom();
+              setLightboxOpen(true);
+            }
+          }}
+          aria-label={optimizedActiveImage ? "Click to zoom product image" : undefined}
+          className={`relative w-full h-[220px] sm:h-[360px] flex items-center justify-center ${
+            optimizedActiveImage ? "cursor-zoom-in" : ""
+          }`}
+        >
           {optimizedActiveImage ? (
             <Image
               src={optimizedActiveImage}
@@ -110,6 +159,21 @@ export function ProductGallery({
             </div>
           )}
         </div>
+
+        {optimizedActiveImage && (
+          <button
+            type="button"
+            onClick={() => {
+              resetZoom();
+              setLightboxOpen(true);
+            }}
+            aria-label="Zoom image"
+            className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/85 border border-gray-700 text-white text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+            <span>Zoom</span>
+          </button>
+        )}
 
         {/* Left / Right Swipe Arrows */}
         {hasMultiple && (
@@ -188,6 +252,155 @@ export function ProductGallery({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Full-Screen Zoomable Image Lightbox */}
+      {lightboxOpen && activeImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/95 flex flex-col select-none"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setLightboxOpen(false);
+              resetZoom();
+            }
+          }}
+        >
+          {/* Top Controls Bar */}
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 bg-black/80 text-white">
+            <div className="text-xs font-bold truncate max-w-[50vw]">
+              {productName}
+              {hasMultiple && (
+                <span className="ml-2 text-gray-400 font-mono">
+                  ({selectedIndex + 1}/{displayImages.length})
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.max(1, Number((zoomScale - 0.5).toFixed(1)));
+                  setZoomScale(next);
+                  if (next === 1) setPanOffset({ x: 0, y: 0 });
+                }}
+                disabled={zoomScale <= 1}
+                aria-label="Zoom out"
+                className="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 disabled:opacity-40 cursor-pointer"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-mono font-bold w-12 text-center">
+                {Math.round(zoomScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setZoomScale((prev) => Math.min(3, Number((prev + 0.5).toFixed(1))))
+                }
+                disabled={zoomScale >= 3}
+                aria-label="Zoom in"
+                className="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 disabled:opacity-40 cursor-pointer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              {zoomScale > 1 && (
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  aria-label="Reset zoom"
+                  className="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setLightboxOpen(false);
+                  resetZoom();
+                }}
+                aria-label="Close image viewer"
+                className="p-2 rounded-lg bg-ember hover:bg-ember/90 text-white cursor-pointer ml-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Zoom & Pan Stage */}
+          <div
+            className="relative flex-1 overflow-hidden flex items-center justify-center touch-none"
+            onPointerDown={(e) => {
+              if (zoomScale <= 1) return;
+              dragStartRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                panX: panOffset.x,
+                panY: panOffset.y,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragStartRef.current || zoomScale <= 1) return;
+              setPanOffset({
+                x: dragStartRef.current.panX + (e.clientX - dragStartRef.current.x),
+                y: dragStartRef.current.panY + (e.clientY - dragStartRef.current.y),
+              });
+            }}
+            onPointerUp={() => {
+              dragStartRef.current = null;
+            }}
+            onPointerCancel={() => {
+              dragStartRef.current = null;
+            }}
+            onDoubleClick={() => {
+              if (zoomScale > 1) {
+                resetZoom();
+              } else {
+                setZoomScale(2);
+              }
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={activeImageUrl}
+              alt={`${productName} full view ${selectedIndex + 1}`}
+              draggable={false}
+              style={{
+                transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                transition: dragStartRef.current ? "none" : "transform 0.2s ease-out",
+              }}
+              className={`max-h-[82vh] max-w-[92vw] object-contain ${
+                zoomScale > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"
+              }`}
+            />
+
+            {hasMultiple && (
+              <>
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label="Previous image"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-black border border-gray-700 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label="Next image"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-black border border-gray-700 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="py-2 text-center text-[11px] text-gray-400 bg-black/80 border-t border-gray-800">
+            Tap + / - or double-tap image to zoom • Drag to pan when zoomed in
+          </div>
         </div>
       )}
     </div>
