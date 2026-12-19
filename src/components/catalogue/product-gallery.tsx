@@ -32,6 +32,8 @@ export function ProductGallery({
   const [zoomScale, setZoomScale] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const lightboxTouchStartX = useRef<number | null>(null);
+  const lightboxTouchStartY = useRef<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
@@ -159,21 +161,6 @@ export function ProductGallery({
             </div>
           )}
         </div>
-
-        {optimizedActiveImage && (
-          <button
-            type="button"
-            onClick={() => {
-              resetZoom();
-              setLightboxOpen(true);
-            }}
-            aria-label="Zoom image"
-            className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/85 border border-gray-700 text-white text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-            <span>Zoom</span>
-          </button>
-        )}
 
         {/* Left / Right Swipe Arrows */}
         {hasMultiple && (
@@ -329,9 +316,39 @@ export function ProductGallery({
             </div>
           </div>
 
-          {/* Interactive Zoom & Pan Stage */}
+          {/* Interactive Zoom, Pan & Swipe Stage */}
           <div
             className="relative flex-1 overflow-hidden flex items-center justify-center touch-none"
+            onTouchStart={(e) => {
+              if (zoomScale > 1 || !hasMultiple) return;
+              const touch = e.touches[0];
+              if (!touch) return;
+              lightboxTouchStartX.current = touch.clientX;
+              lightboxTouchStartY.current = touch.clientY;
+            }}
+            onTouchEnd={(e) => {
+              if (
+                zoomScale > 1 ||
+                !hasMultiple ||
+                lightboxTouchStartX.current === null ||
+                lightboxTouchStartY.current === null
+              ) {
+                return;
+              }
+              const touch = e.changedTouches[0];
+              if (!touch) return;
+              const dx = touch.clientX - lightboxTouchStartX.current;
+              const dy = touch.clientY - lightboxTouchStartY.current;
+              lightboxTouchStartX.current = null;
+              lightboxTouchStartY.current = null;
+              if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                if (dx < 0) {
+                  goNext();
+                } else {
+                  goPrev();
+                }
+              }
+            }}
             onPointerDown={(e) => {
               if (zoomScale <= 1) return;
               dragStartRef.current = {
